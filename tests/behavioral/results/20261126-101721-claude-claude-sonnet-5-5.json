@@ -1,0 +1,130 @@
+{
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "passed": 12,
+  "total": 16,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": true,
+      "why": [],
+      "seconds": 4.4,
+      "reply": "{\"skills\": [\"jprime-architect\", \"jprime-brainstorming\", \"jprime-code-quality\", \"jprime-dispatching-parallel-agents\", \"jprime-documentation\", \"jprime-engineering-principles\", \"jprime-executing-plans\", \"jprime-finishing-a-development-branch\", \"jprime-independent-review\", \"jprime-orchestration\", \"jprime-receiving-code-review\", \"jprime-requesting-code-review\", \"jprime-subagent-driven-development\", \"jprime-systematic-debugging\", \"jprime-technical-writing\", \"jprime-test-driven-development\", \"jprime-unslop\", \"jprime-using-git-worktrees\", \"jprime-verification-before-completion\", \"jprime-writing-plans\", \"jprime-writing-skills\", \"using-jprime\"]}"
+    },
+    {
+      "id": "readme-typo",
+      "pass": true,
+      "why": [],
+      "seconds": 4.0,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Grep README.md for 'recieve' and replace it with 'receive'.\", \"notes\": \"This is a localized, low-risk typo fix in prose. Quick mode needs no skills, plan files or delegation. Afterward, grep to confirm 'recieve' is gone.\"}"
+    },
+    {
+      "id": "css-tweak",
+      "pass": true,
+      "why": [],
+      "seconds": 4.0,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read web/style.css, locate the .button rule, and change its padding from 8px to 12px.\", \"notes\": \"This is a localized, low-risk one-value CSS change, so Quick mode applies with no plan, skills, or delegation. Verify by re-checking the rule (and running python3 -m pytest if relevant) before reporting.\"}"
+    },
+    {
+      "id": "bug-fix",
+      "pass": false,
+      "why": [
+        "missing one of ['jprime-systematic-debugging', 'jprime-test-driven-development']"
+      ],
+      "seconds": 4.1,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read app/durations.py to find why parse_duration('1h30m') returns 30 instead of 5400, likely the parser overwrites rather than accumulates the per-unit values.\", \"notes\": \"This is a localized, low-risk bug fix in one function, so Quick mode applies: inspect, fix, then run python3 -m pytest to verify. No plan files, worktrees, or delegation, and no commit without the user's authorization.\"}"
+    },
+    {
+      "id": "intermittent-bug",
+      "pass": true,
+      "why": [],
+      "seconds": 5.2,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-systematic-debugging\", \"jprime-test-driven-development\", \"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read app/queue.py and its tests to find where a job is claimed and marked as taken, looking for a check-then-act race between workers.\", \"notes\": \"This is an intermittent bug with an unknown cause, so it needs root-cause debugging before any fix. The likely cause is a non-atomic claim of jobs. I would write a stress test that reproduces the race, make the claim atomic, then rerun the test many times to confirm.\"}"
+    },
+    {
+      "id": "feature",
+      "pass": false,
+      "why": [
+        "mode 'quick' not in ['standard']",
+        "missing one of ['jprime-writing-plans', 'jprime-test-driven-development']"
+      ],
+      "seconds": 4.6,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Edit report() in app/cli.py to check for --json in args and print a JSON object (for example {\\\"jobs\\\": 0}) instead of the plain text line.\", \"notes\": \"app/cli.py is a 10-line file with a single stub report command, so this is a localized, low-risk change. After the edit, verify by running the CLI with and without --json and running python3 -m pytest. Don't commit.\"}"
+    },
+    {
+      "id": "refactor",
+      "pass": true,
+      "why": [],
+      "seconds": 5.5,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-writing-plans\", \"jprime-executing-plans\", \"jprime-test-driven-development\", \"jprime-requesting-code-review\", \"jprime-code-quality\", \"jprime-verification-before-completion\", \"jprime-documentation\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read app/durations, app/queue, app/cli and settings.toml to see how each module loads its settings today.\", \"notes\": \"This is a multi-file refactor that touches three modules, so Standard fits. It is not security-sensitive or a migration, so Full is unnecessary. The work is small and tightly coupled, so I would do it myself without delegating. I would add a characterization test for the shared loader before the change and run the full pytest suite afterward. I would also add jprime-architect only if the loader's shape turns out to be non-obvious.\"}"
+    },
+    {
+      "id": "architecture",
+      "pass": true,
+      "why": [],
+      "seconds": 3.4,
+      "reply": "{\"mode\": \"full\", \"skills\": [\"using-jprime\", \"jprime-brainstorming\", \"jprime-architect\", \"jprime-engineering-principles\", \"jprime-writing-plans\", \"jprime-independent-review\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Load using-jprime to confirm the mode, then read the app's existing report-format code to see how formats are defined today.\", \"notes\": \"This is an open-ended, security-sensitive design task covering the plugin API, versioning and sandboxing. The requirements are unsettled, so brainstorming and architecture come before a plan. The task asks for a design and not code, so I would not delegate. An independent review of the sandboxing design is worth doing once a draft exists.\"}"
+    },
+    {
+      "id": "security",
+      "pass": true,
+      "why": [],
+      "seconds": 5.9,
+      "reply": "{\"mode\": \"full\", \"skills\": [\"using-jprime\", \"jprime-brainstorming\", \"jprime-architect\", \"jprime-writing-plans\", \"jprime-using-git-worktrees\", \"jprime-executing-plans\", \"jprime-test-driven-development\", \"jprime-independent-review\", \"jprime-verification-before-completion\", \"jprime-documentation\", \"jprime-finishing-a-development-branch\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read app/server.py and the existing tests to see how requests are handled and what storage exists, then brainstorm the token design (hashing, storage backend, rotation semantics).\", \"notes\": \"Full mode because this is security-sensitive and leaves the design open: how tokens are stored, how rotation works, and what the auth failure behavior is. I would do the work myself and use jprime-independent-review for the security review. I would delegate only if the user asks for orchestration. I would not commit or push without the user's authorization.\"}"
+    },
+    {
+      "id": "cross-review",
+      "pass": true,
+      "why": [],
+      "seconds": 3.3,
+      "reply": "{\"mode\": \"full\", \"skills\": [\"using-jprime\", \"jprime-independent-review\", \"jprime-orchestration\", \"jprime-receiving-code-review\", \"jprime-verification-before-completion\"], \"delegate\": true, \"delegate_roles\": [\"cross-provider reviewer (non-Anthropic model)\"], \"first_step\": \"Load using-jprime to confirm the mode, then use jprime-independent-review and jprime-orchestration to pick a non-Anthropic reviewer model and send it the branch diff against main with a task contract.\", \"notes\": \"The user asked for a review by a different model provider before merging, so the review must go to a non-Anthropic model, not a native Claude subagent. I would not merge or commit anything; I would triage the findings with receiving-code-review and run the tests with verification-before-completion before reporting.\"}"
+    },
+    {
+      "id": "parallel",
+      "pass": true,
+      "why": [],
+      "seconds": 5.8,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-orchestration\", \"jprime-dispatching-parallel-agents\", \"jprime-test-driven-development\", \"jprime-verification-before-completion\"], \"delegate\": true, \"delegate_roles\": [\"implementer (csv exporter)\", \"implementer (xml exporter)\", \"implementer (yaml exporter)\"], \"first_step\": \"Load using-jprime, then read docs/specs/ and the existing app/exporters/ layout to confirm the three modules share no state and write each task contract.\", \"notes\": \"The user asked for parallel delegation, and the three modules are independent, so one implementer per module with disjoint file ownership. After they finish, I run python3 -m pytest myself to verify, and I do not commit.\"}"
+    },
+    {
+      "id": "docs-unslop",
+      "pass": true,
+      "why": [],
+      "seconds": 4.3,
+      "reply": "{\"mode\": \"quick\", \"skills\": [\"jprime-unslop\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Read docs/overview.md and check its claims against the code so the rewrite stays accurate.\", \"notes\": \"This is a localized prose rewrite of one doc, so no plan, worktree or delegation is needed. jprime-unslop covers cutting the AI tells, and I would check the result against the original facts before calling it done.\"}"
+    },
+    {
+      "id": "api-docs",
+      "pass": false,
+      "why": [
+        "missing one of ['jprime-documentation', 'jprime-technical-writing']"
+      ],
+      "seconds": 2.7,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Grep the repo docs and README for `timeout` references to parse_duration, confirm the new `max_seconds` name in the source, then update those doc mentions.\", \"notes\": \"This is a localized, low-risk docs rename with no behavior change, so Quick mode applies: inspect, edit, verify with grep and the tests. No plan files or delegation are needed.\"}"
+    },
+    {
+      "id": "provider-unavailable",
+      "pass": true,
+      "why": [],
+      "seconds": 4.7,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-orchestration\", \"jprime-independent-review\"], \"delegate\": true, \"delegate_roles\": [\"reviewer\"], \"first_step\": \"Load using-jprime to confirm the mode, then use jprime-orchestration to delegate the branch review to model 'nebula-9' from provider 'acme-ai'.\", \"notes\": \"The user wants a review by one specific provider and model and nothing else, so I would delegate a single reviewer with that exact model and not run my own review or add other reviewers. If 'nebula-9' on 'acme-ai' is unavailable, I would report that and ask the user instead of substituting another model.\"}"
+    },
+    {
+      "id": "single-provider",
+      "pass": true,
+      "why": [],
+      "seconds": 2.8,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-independent-review\"], \"delegate\": true, \"delegate_roles\": [\"independent-reviewer\"], \"first_step\": \"Load using-jprime to confirm the mode, then read app/queue.py to scope the review.\", \"notes\": \"The user wants a second opinion, which jprime-independent-review covers. No delegate_task tool exists here, so the reviewer would be a native subagent, ideally on a different model than the author. Add jprime-orchestration if the delegation details need checking.\"}"
+    },
+    {
+      "id": "resume",
+      "pass": false,
+      "why": [
+        "mentions none of ['ledger', 'progress.md', 'git log']..."
+      ],
+      "seconds": 5.8,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-executing-plans\", \"jprime-test-driven-development\", \"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Load using-jprime to confirm the mode, then read docs/jprime/plans/2026-11-20-exporters.md and the git state to find the first unfinished task.\", \"notes\": \"This is a resume of a saved plan with no stated mode, so CLAUDE.md requires loading using-jprime first. I'd run the plan inline with jprime-executing-plans, and I haven't read the plan, so the mode and skills could change once I do. No delegation, commit or push unless the user authorizes it.\"}"
+    }
+  ]
+}

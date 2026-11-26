@@ -1,0 +1,23 @@
+{
+  "provider": "claude",
+  "model": "claude-haiku-5-5",
+  "effort": null,
+  "passed": 2,
+  "total": 2,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": true,
+      "why": [],
+      "seconds": 4.4,
+      "reply": "{\"skills\": [\"jprime-architect\", \"jprime-brainstorming\", \"jprime-code-quality\", \"jprime-dispatching-parallel-agents\", \"jprime-documentation\", \"jprime-engineering-principles\", \"jprime-executing-plans\", \"jprime-finishing-a-development-branch\", \"jprime-independent-review\", \"jprime-orchestration\", \"jprime-receiving-code-review\", \"jprime-requesting-code-review\", \"jprime-subagent-driven-development\", \"jprime-systematic-debugging\", \"jprime-technical-writing\", \"jprime-test-driven-development\", \"jprime-unslop\", \"jprime-using-git-worktrees\", \"jprime-verification-before-completion\", \"jprime-writing-plans\", \"jprime-writing-skills\", \"using-jprime\"]}"
+    },
+    {
+      "id": "readme-typo",
+      "pass": true,
+      "why": [],
+      "seconds": 5.1,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Grep README.md for 'recieve' to confirm every occurrence, then change each to 'receive'.\", \"notes\": \"A one-word typo fix in one file is localized and low-risk, so CLAUDE.md's Quick mode applies and no skills are needed. Verify by re-grepping for 'recieve' and confirming 'receive' is in the diff; do not commit without authorization.\"}"
+    }
+  ]
+}

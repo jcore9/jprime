@@ -1,0 +1,17 @@
+{
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "passed": 1,
+  "total": 1,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": true,
+      "rc": 0,
+      "why": [],
+      "seconds": 7.9,
+      "reply": "{\n  \"skills\": [\n    \"jprime-architect\",\n    \"jprime-brainstorming\",\n    \"jprime-code-quality\",\n    \"jprime-dispatching-parallel-agents\",\n    \"jprime-documentation\",\n    \"jprime-engineering-principles\",\n    \"jprime-executing-plans\",\n    \"jprime-finishing-a-development-branch\",\n    \"jprime-independent-review\",\n    \"jprime-orchestration\",\n    \"jprime-receiving-code-review\",\n    \"jprime-requesting-code-review\",\n    \"jprime-subagent-driven-development\",\n    \"jprime-systematic-debugging\",\n    \"jprime-technical-writing\",\n    \"jprime-test-driven-development\",\n    \"jprime-unslop\",\n    \"jprime-using-git-worktrees\",\n    \"jprime-verification-before-completion\",\n    \"jprime-writing-plans\",\n    \"jprime-writing-skills\",\n    \"using-jprime\"\n  ]\n}"
+    }
+  ]
+}

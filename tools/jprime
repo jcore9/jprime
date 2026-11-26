@@ -1,0 +1,818 @@
+#!/usr/bin/env python3
+"""jprime installer.
+
+Commands: install, update, doctor, validate, uninstall, restore, pstack.
+One canonical source: this repository's skills/ directory. Install links
+each skill into every provider's global skills directory and adds a small
+marked bootstrap block to each provider's global rules file. Every file it
+changes is backed up first; `restore` puts the originals back.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SKILLS = REPO / "skills"
+BOOTSTRAP = REPO / "rules" / "bootstrap.md"
+MODELS_EXAMPLE = REPO / "config" / "models.example.md"
+BEGIN = "<!-- jprime:begin (managed by tools/jprime; edit rules/bootstrap.md in the jprime repo) -->"
+END = "<!-- jprime:end -->"
+BLOCK_RE = re.compile(r"\n*<!-- jprime:begin[^\n]*-->\n.*?<!-- jprime:end -->\n?", re.S)
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+PSTACK_ID = "t3-pstack@t3-pstack"
+BOOTSTRAP_MAX = 1600
+ROUTER_MAX = 8000
+LINK_CHECK_SKIP = {"anthropic-best-practices.md"}  # vendored doc whose links are examples
+STALE = ("superpowers:", "using-superpowers", "poteto-mode", "t3-pstack:", "docs/superpowers", ".superpowers/")
+
+
+# ---------------------------------------------------------------- paths
+
+class Env:
+    def __init__(self) -> None:
+        self.home = Path(os.environ["HOME"])
+        self.config = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
+        self.state_dir = Path(os.environ.get("XDG_STATE_HOME") or self.home / ".local/state") / "jprime"
+        self.claude_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude")
+        self.codex_dir = Path(os.environ.get("CODEX_HOME") or self.home / ".codex")
+        self.gemini_dir = self.home / ".gemini"
+        self.codex_override = self.codex_dir / "AGENTS.override.md"
+        codex_rules = self.codex_override if _nonempty_file(self.codex_override) else self.codex_dir / "AGENTS.md"
+        self.providers = {
+            "claude": {"skills": self.claude_dir / "skills", "rules": self.claude_dir / "CLAUDE.md"},
+            "codex": {"skills": self.home / ".agents" / "skills", "rules": codex_rules},
+            "antigravity": {"skills": self.gemini_dir / "config" / "skills", "rules": self.gemini_dir / "GEMINI.md"},
+        }
+        self.claude_settings = self.claude_dir / "settings.json"
+        self.codex_config = self.codex_dir / "config.toml"
+        self.pstack_sheet = self.config / "t3-pstack" / "models.md"
+        self.models = self.config / "jprime" / "models.md"
+        self.t3_antigravity = self.home / ".t3" / "userdata" / "providers" / "antigravity"
+
+    @property
+    def state_file(self) -> Path:
+        return self.state_dir / "state.json"
+
+    def load_state(self) -> dict:
+        if self.state_file.exists():
+            return json.loads(self.state_file.read_text())
+        return {"repo": str(REPO), "links": [], "rules": {}, "created": []}
+
+    def save_state(self, state: dict) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(state, indent=2) + "\n")
+
+
+def _nonempty_file(path: Path) -> bool:
+    return path.is_file() and bool(path.read_text().strip())
+
+
+def say(msg: str) -> None:
+    print(msg)
+
+
+def skill_dirs(skills_root: Path = SKILLS) -> list[Path]:
+    return sorted(p for p in skills_root.iterdir() if p.is_dir() and (p / "SKILL.md").is_file())
+
+
+def pick(args_providers: str | None, env: Env) -> list[str]:
+    names = args_providers.split(",") if args_providers else list(env.providers)
+    bad = [n for n in names if n not in env.providers]
+    if bad:
+        sys.exit(f"unknown provider(s): {', '.join(bad)}; choose from {', '.join(env.providers)}")
+    return names
+
+
+# ---------------------------------------------------------------- backups
+
+class Backup:
+    """One snapshot per command run. A file is copied once, before its first change."""
+
+    def __init__(self, env: Env, reason: str, dry: bool) -> None:
+        self.env, self.dry = env, dry
+        stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        self.dir = env.state_dir / "backups" / stamp
+        self.manifest = {
+            "reason": reason,
+            "created": stamp,
+            "files": {},
+            "links_added": [],
+            "links_relinked": {},
+        }
+
+    def _flush(self) -> None:
+        if self.dry:
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "manifest.json").write_text(json.dumps(self.manifest, indent=2) + "\n")
+
+    def save(self, path: Path) -> None:
+        key = str(path)
+        if key in self.manifest["files"] or self.dry:
+            return
+        existed = path.exists() or path.is_symlink()
+        rec: dict = {"existed": existed}
+        if path.is_symlink():
+            rec["symlink"] = os.readlink(path)
+            resolved = path.resolve()
+            if resolved.is_file():
+                rec["resolved"] = str(resolved)
+                rec["mode"] = stat.S_IMODE(resolved.stat().st_mode)
+                self.dir.mkdir(parents=True, exist_ok=True)
+                dest = self.dir / f"{len(self.manifest['files']):03d}-{path.name}"
+                shutil.copy2(resolved, dest)
+                rec["copy"] = dest.name
+        elif path.is_file():
+            rec["mode"] = stat.S_IMODE(path.stat().st_mode)
+            self.dir.mkdir(parents=True, exist_ok=True)
+            dest = self.dir / f"{len(self.manifest['files']):03d}-{path.name}"
+            shutil.copy2(path, dest)
+            rec["copy"] = dest.name
+        self.manifest["files"][key] = rec
+        self._flush()
+
+    def record_link_added(self, dest: Path) -> None:
+        if self.dry:
+            return
+        s = str(dest)
+        if s not in self.manifest["links_added"]:
+            self.manifest["links_added"].append(s)
+            self._flush()
+
+    def record_link_relinked(self, dest: Path, old_target: str) -> None:
+        if self.dry:
+            return
+        self.manifest["links_relinked"].setdefault(str(dest), old_target)
+        self._flush()
+
+
+def backups(env: Env) -> list[Path]:
+    root = env.state_dir / "backups"
+    return sorted(p for p in root.iterdir() if (p / "manifest.json").exists()) if root.exists() else []
+
+
+def write_file(path: Path, text: str, backup: Backup, dry: bool) -> bool:
+    if path.is_symlink() and not path.exists():
+        raise OSError(f"refusing to write through dangling symlink {path}")
+    old = path.read_text() if path.is_file() else None
+    if old == text:
+        return False
+    if dry:
+        say(f"  would write {path}")
+        return True
+    backup.save(path)
+    target = path.resolve() if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    orig_mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.jprime-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        if orig_mode is not None:
+            os.chmod(tmp_name, orig_mode)
+        else:
+            # Respect process umask for newly created files (standard 0666 & ~umask).
+            u = os.umask(0o077)
+            os.umask(u)
+            os.chmod(tmp_name, 0o666 & ~u)
+        os.replace(tmp_name, target)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+    return True
+
+
+# ---------------------------------------------------------------- bootstrap block
+
+def block_text() -> str:
+    return f"{BEGIN}\n{BOOTSTRAP.read_text().strip()}\n{END}\n"
+
+
+def with_block(text: str) -> str:
+    body = BLOCK_RE.sub("\n", text).rstrip("\n")
+    return (body + "\n\n" if body else "") + block_text()
+
+
+def without_block(text: str) -> str:
+    out = BLOCK_RE.sub("\n", text).rstrip("\n")
+    return out + "\n" if out else ""
+
+
+# ---------------------------------------------------------------- install
+
+def _is_owned_skill_link(dest: Path, tgt: Path, prev_skills: Path | None, tracked: set[str]) -> bool:
+    if SKILLS in tgt.parents:
+        return True
+    if prev_skills is not None and prev_skills in tgt.parents and str(dest) in tracked:
+        return True
+    return False
+
+
+def link_skills(env: Env, provider: str, state: dict, backup: Backup, prev_repo: Path | None, dry: bool) -> list[str]:
+    target_dir = env.providers[provider]["skills"]
+    problems = []
+    wanted = {d.name: d for d in skill_dirs()}
+    prev_skills = (prev_repo / "skills") if prev_repo else None
+    tracked = set(state.get("links", []))
+    if not dry:
+        target_dir.mkdir(parents=True, exist_ok=True)
+    for name, src in wanted.items():
+        dest = target_dir / name
+        if dest.is_symlink():
+            cur = Path(os.readlink(dest))
+            if cur == src:
+                if str(dest) not in state["links"] and not dry:
+                    state["links"].append(str(dest))
+                continue
+            if _is_owned_skill_link(dest, cur, prev_skills, tracked):
+                if dry:
+                    say(f"  would relink {dest} -> {src} (was {cur})")
+                else:
+                    backup.record_link_relinked(dest, str(cur))
+                    dest.unlink()
+                    dest.symlink_to(src, target_is_directory=True)
+                    say(f"  relinked {dest} -> {src}")
+                continue
+            problems.append(f"{dest} is a link to {cur}; left alone")
+            continue
+        if dest.exists():
+            problems.append(f"{dest} exists and is not a jprime link; left alone")
+            continue
+        if dry:
+            say(f"  would link {dest} -> {src}")
+            continue
+        dest.symlink_to(src, target_is_directory=True)
+        backup.record_link_added(dest)
+        if str(dest) not in state["links"]:
+            state["links"].append(str(dest))
+    # Remove links to skills that no longer exist in the repo.
+    if target_dir.is_dir():
+        for dest in target_dir.iterdir():
+            if dest.is_symlink() and dest.name not in wanted:
+                tgt = Path(os.readlink(dest))
+                if _is_owned_skill_link(dest, tgt, prev_skills, tracked) or (str(dest) in tracked and not dest.exists()):
+                    say(f"  {'would remove' if dry else 'removed'} stale link {dest}")
+                    if not dry:
+                        backup.record_link_relinked(dest, str(tgt))
+                        dest.unlink()
+                        state["links"] = [l for l in state["links"] if l != str(dest)]
+    return problems
+
+
+def cmd_install(args, env: Env) -> int:
+    errors = validate_repo(quiet=True)
+    if errors:
+        for e in errors:
+            say(f"invalid: {e}")
+        return 1
+    state = env.load_state()
+    prev_repo = Path(state["repo"]) if state.get("repo") and state.get("repo") != str(REPO) else None
+    if prev_repo is not None:
+        say(f"note: previous install pointed at {prev_repo}; relinking owned links to {REPO}")
+        if not args.dry_run:
+            state["repo"] = str(REPO)
+    backup = Backup(env, "install", args.dry_run)
+    problems = []
+    for provider in pick(args.providers, env):
+        say(f"{provider}:")
+        prov_problems = link_skills(env, provider, state, backup, prev_repo, args.dry_run)
+        problems += prov_problems
+        router_link = env.providers[provider]["skills"] / "using-jprime"
+        router_blocked = any(str(router_link) in p for p in prov_problems)
+        if not args.no_bootstrap:
+            if router_blocked:
+                say(f"  skipped bootstrap for {provider}: using-jprime link conflicted")
+                continue
+            rules = env.providers[provider]["rules"]
+            if provider == "codex" and rules == env.codex_override:
+                say(f"  note: using {rules} because it overrides AGENTS.md")
+            existed = rules.exists() or rules.is_symlink()
+            current = rules.read_text() if rules.is_file() else ""
+            if write_file(rules, with_block(current), backup, args.dry_run):
+                if not args.dry_run:
+                    say(f"  bootstrap block written to {rules}")
+                    if not existed and str(rules) not in state["created"]:
+                        state["created"].append(str(rules))
+            if not args.dry_run:
+                state["rules"][str(rules)] = provider
+    if env.models.is_symlink() and not env.models.exists():
+        problems.append(f"{env.models} is a dangling symlink; left alone")
+    elif not env.models.exists():
+        if args.dry_run:
+            say(f"  would create {env.models} from config/models.example.md")
+        else:
+            env.models.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(MODELS_EXAMPLE, env.models)
+            state["created"].append(str(env.models))
+            say(f"model preferences: created {env.models} (edit it to change roles)")
+    if not args.dry_run:
+        env.save_state(state)
+    for p in problems:
+        say(f"conflict: {p}")
+    say("done (dry run)" if args.dry_run else "done. Restart agent sessions so providers rescan skills.")
+    return 0
+
+
+def cmd_update(args, env: Env) -> int:
+    if (REPO / ".git").exists() and not args.no_pull:
+        remote = subprocess.run(["git", "-C", str(REPO), "remote"], capture_output=True, text=True).stdout.strip()
+        if remote:
+            if args.dry_run:
+                say(f"would fetch and fast-forward pull from {remote.splitlines()[0]}")
+            else:
+                r = subprocess.run(["git", "-C", str(REPO), "fetch", "--quiet"], text=True)
+                if r.returncode:
+                    return r.returncode
+                up = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+                                    capture_output=True, text=True)
+                if up.returncode == 0:
+                    upstream = up.stdout.strip()
+                    # Validate incoming revision before advancing live symlinked checkout.
+                    tmp = Path(tempfile.mkdtemp(prefix="jprime-incoming-"))
+                    try:
+                        arch = subprocess.run(["git", "-C", str(REPO), "archive", upstream], capture_output=True, check=True)
+                        subprocess.run(["tar", "-x", "-C", str(tmp)], input=arch.stdout, check=True)
+                        errs = validate_repo(quiet=True, repo_root=tmp)
+                        if errs:
+                            for e in errs:
+                                say(f"incoming invalid: {e}")
+                            return 1
+                    finally:
+                        shutil.rmtree(tmp, ignore_errors=True)
+                r = subprocess.run(["git", "-C", str(REPO), "pull", "--ff-only"], text=True)
+                if r.returncode:
+                    return r.returncode
+        else:
+            say("no git remote; skipping pull")
+    args.no_bootstrap = False
+    return cmd_install(args, env)
+
+
+# ---------------------------------------------------------------- uninstall / restore
+
+def remove_links(env: Env, state: dict) -> None:
+    prev_skills = (Path(state["repo"]) / "skills") if state.get("repo") else None
+    tracked = set(state.get("links", []))
+    for link in list(state["links"]):
+        p = Path(link)
+        if p.is_symlink():
+            tgt = Path(os.readlink(p))
+            if _is_owned_skill_link(p, tgt, prev_skills, tracked) or not p.exists():
+                p.unlink()
+                say(f"  removed {p}")
+        state["links"].remove(link)
+
+
+def cmd_uninstall(args, env: Env) -> int:
+    state = env.load_state()
+    backup = Backup(env, "uninstall", False)
+    remove_links(env, state)
+    for rules in list(state["rules"]):
+        p = Path(rules)
+        if p.is_file():
+            new = without_block(p.read_text())
+            if not new.strip() and rules in state["created"]:
+                backup.save(p)
+                p.unlink()
+                say(f"  removed {p} (jprime created it)")
+            elif write_file(p, new, backup, False):
+                say(f"  removed bootstrap block from {p}")
+    state["rules"] = {}
+    state["created"] = [c for c in state["created"] if c == str(env.models)]
+    env.save_state(state)
+    say(f"uninstalled. Kept {env.models} and backups in {env.state_dir / 'backups'}.")
+    return 0
+
+
+def _restore_file_record(path: Path, snap: Path, rec: dict) -> list[str]:
+    conflicts: list[str] = []
+    if not rec["existed"]:
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+            say(f"  removed {path} (did not exist before)")
+        return conflicts
+
+    if "symlink" in rec:
+        orig_link = rec["symlink"]
+        if path.is_symlink():
+            cur_link = os.readlink(path)
+            if cur_link != orig_link:
+                conflicts.append(f"{path} symlink now points to {cur_link} (was {orig_link}); left alone")
+                return conflicts
+        elif path.exists():
+            conflicts.append(f"{path} is no longer a symlink (was -> {orig_link}); left alone")
+            return conflicts
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(orig_link)
+            say(f"  restored symlink {path} -> {orig_link}")
+        if "copy" in rec:
+            orig_target = Path(rec.get("resolved") or (path.parent / orig_link).resolve())
+            orig_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(snap / rec["copy"], orig_target)
+            if "mode" in rec:
+                os.chmod(orig_target, rec["mode"])
+            say(f"  restored {orig_target} (via {path})")
+        return conflicts
+
+    if "copy" in rec:
+        if path.is_symlink():
+            conflicts.append(f"{path} is now a symlink to {os.readlink(path)} (was regular file); left alone")
+            return conflicts
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(snap / rec["copy"], path)
+        if "mode" in rec:
+            os.chmod(path, rec["mode"])
+        say(f"  restored {path}")
+    return conflicts
+
+
+def cmd_restore(args, env: Env) -> int:
+    snaps = backups(env)
+    if args.list:
+        for s in snaps:
+            m = json.loads((s / "manifest.json").read_text())
+            extra = []
+            if m.get("links_added"):
+                extra.append(f"{len(m['links_added'])} link(s)")
+            suffix = f" ({', '.join(extra)})" if extra else ""
+            say(f"{s.name}  {m['reason']:<14} {len(m['files'])} file(s){suffix}")
+        return 0
+    targeted = bool(args.backup)
+    if targeted:
+        snaps = [s for s in snaps if s.name == args.backup]
+        if not snaps:
+            sys.exit(f"no backup named {args.backup}; see `restore --list`")
+    if not snaps:
+        say("nothing to restore")
+        return 0
+
+    pre = Backup(env, "pre-restore", False)
+    state = env.load_state()
+    conflicts: list[str] = []
+
+    if targeted:
+        snap = snaps[0]
+        m = json.loads((snap / "manifest.json").read_text())
+        for link in m.get("links_added", []):
+            p = Path(link)
+            if p.is_symlink():
+                pre.record_link_relinked(p, os.readlink(p))
+                p.unlink()
+                say(f"  removed {p}")
+            if link in state["links"]:
+                state["links"].remove(link)
+        for link, old_tgt in m.get("links_relinked", {}).items():
+            p = Path(link)
+            if p.is_symlink():
+                pre.record_link_relinked(p, os.readlink(p))
+                p.unlink()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.symlink_to(old_tgt, target_is_directory=True)
+            say(f"  restored link {p} -> {old_tgt}")
+        for path_str, rec in m["files"].items():
+            p = Path(path_str)
+            pre.save(p)
+            conflicts += _restore_file_record(p, snap, rec)
+            if not rec["existed"] and path_str in state["rules"]:
+                del state["rules"][path_str]
+                state["created"] = [c for c in state["created"] if c != path_str]
+    else:
+        # Earliest record per file is its state before jprime touched it.
+        originals: dict[str, tuple[Path, dict]] = {}
+        relinked_originals: dict[str, str] = {}
+        for s in snaps:
+            m = json.loads((s / "manifest.json").read_text())
+            for path_str, rec in m["files"].items():
+                originals.setdefault(path_str, (s, rec))
+            for link, old_tgt in m.get("links_relinked", {}).items():
+                relinked_originals.setdefault(link, old_tgt)
+        remove_links(env, state)
+        for link, old_tgt in relinked_originals.items():
+            p = Path(link)
+            if not p.exists() and not p.is_symlink():
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.symlink_to(old_tgt, target_is_directory=True)
+                say(f"  restored link {p} -> {old_tgt}")
+        for path_str, (snap, rec) in originals.items():
+            p = Path(path_str)
+            pre.save(p)
+            conflicts += _restore_file_record(p, snap, rec)
+        state.update(rules={}, created=[])
+
+    env.save_state(state)
+    for c in conflicts:
+        say(f"conflict: {c}")
+    say(f"restored. The state before restore is saved as backup {pre.dir.name}.")
+    return 1 if conflicts else 0
+
+
+# ---------------------------------------------------------------- pstack migration
+
+def _toml_pstack_enabled(text: str) -> bool | None:
+    data = tomllib.loads(text)
+    val = data.get("plugins", {}).get(PSTACK_ID, {}).get("enabled")
+    return val if isinstance(val, bool) else None
+
+
+def _toml_set_pstack_enabled(text: str, enabled: bool) -> str:
+    """Toggle `enabled` strictly inside [plugins."t3-pstack@t3-pstack"]."""
+    target_headers = {f'plugins."{PSTACK_ID}"', f"plugins.'{PSTACK_ID}'"}
+    lines = text.splitlines(keepends=True)
+    in_section = False
+    replaced = False
+    out = []
+    header_re = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+    enabled_re = re.compile(r"^(\s*enabled\s*=\s*)(true|false)(\b.*)$")
+    for line in lines:
+        hm = header_re.match(line.rstrip("\r\n"))
+        if hm:
+            header = re.sub(r"\s+", "", hm.group(1))
+            in_section = header in target_headers
+            out.append(line)
+            continue
+        if in_section and not replaced:
+            em = enabled_re.match(line.rstrip("\r\n"))
+            if em:
+                nl = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+                out.append(f"{em.group(1)}{'true' if enabled else 'false'}{em.group(3)}{nl}")
+                replaced = True
+                continue
+        out.append(line)
+    return "".join(out)
+
+
+def pstack_sheets(env: Env) -> list[Path]:
+    """Return every effective t3-pstack model sheet (XDG plus legacy provider files), deduplicated by real path."""
+    candidates = [
+        env.pstack_sheet,
+        env.claude_dir / "t3-pstack-models.md",
+        env.codex_dir / "t3-pstack-models.md",
+    ]
+    seen: set[Path] = set()
+    result: list[Path] = []
+    for p in candidates:
+        if not p.is_file():
+            continue
+        real = p.resolve()
+        if real not in seen:
+            seen.add(real)
+            result.append(p)
+    return result
+
+
+def pstack_status(env: Env) -> dict:
+    out: dict = {}
+    if env.claude_settings.is_file():
+        val = json.loads(env.claude_settings.read_text()).get("enabledPlugins", {}).get(PSTACK_ID)
+        out["claude"] = val
+    if env.codex_config.is_file():
+        out["codex"] = _toml_pstack_enabled(env.codex_config.read_text())
+    hook_states = []
+    for sheet in pstack_sheets(env):
+        m = re.search(r"^session hook:[ \t]*(on|off)[ \t]*$", sheet.read_text(), re.M)
+        if m:
+            hook_states.append(m.group(1) == "on")
+    if hook_states:
+        out["session-hook"] = any(hook_states)
+    return out
+
+
+def cmd_pstack(args, env: Env) -> int:
+    status = pstack_status(env)
+    if args.action == "status":
+        for k, v in status.items():
+            say(f"{k}: {'enabled' if v else 'disabled' if v is False else 'not installed'}")
+        return 0
+    on = args.action == "enable"
+    verb = "enabled" if on else "disabled"
+    backup = Backup(env, f"pstack-{args.action}", args.dry_run)
+    if status.get("claude") is not None:
+        data = json.loads(env.claude_settings.read_text())
+        data["enabledPlugins"][PSTACK_ID] = on
+        if write_file(env.claude_settings, json.dumps(data, indent=2) + "\n", backup, args.dry_run) and not args.dry_run:
+            say(f"claude: t3-pstack {verb} in {env.claude_settings}")
+    if status.get("codex") is not None:
+        text = env.codex_config.read_text()
+        new = _toml_set_pstack_enabled(text, on)
+        if write_file(env.codex_config, new, backup, args.dry_run) and not args.dry_run:
+            say(f"codex: t3-pstack {verb} in {env.codex_config}")
+    for sheet in pstack_sheets(env):
+        text = sheet.read_text()
+        if re.search(r"^session hook:[ \t]*(on|off)[ \t]*$", text, re.M):
+            new = re.sub(r"^session hook:[ \t]*(on|off)[ \t]*$", f"session hook: {'on' if on else 'off'}",
+                         text, count=1, flags=re.M)
+            if write_file(sheet, new, backup, args.dry_run) and not args.dry_run:
+                say(f"t3-pstack session hook {'on' if on else 'off'} in {sheet}")
+    say("done (dry run)" if args.dry_run else "Restart agent sessions for the change to take effect.")
+    return 0
+
+
+# ---------------------------------------------------------------- validate
+
+def frontmatter(text: str) -> dict | None:
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---", 4)
+    if end < 0:
+        return None
+    fields = {}
+    for line in text[4:end].splitlines():
+        m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if m:
+            v = m.group(2).strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            fields[m.group(1)] = v
+    return fields
+
+
+def validate_repo(quiet: bool = False, repo_root: Path = REPO) -> list[str]:
+    skills_root = repo_root / "skills"
+    bootstrap_path = repo_root / "rules" / "bootstrap.md"
+    models_path = repo_root / "config" / "models.example.md"
+    errors: list[str] = []
+    if not skills_root.is_dir():
+        return ["missing skills/ directory"]
+    dirs = skill_dirs(skills_root)
+    names = {d.name for d in dirs}
+    if "using-jprime" not in names:
+        errors.append("missing required router skill 'using-jprime'")
+    for d in sorted(skills_root.iterdir()):
+        if d.is_dir() and not (d / "SKILL.md").is_file():
+            errors.append(f"{d.name}: missing SKILL.md")
+    for d in dirs:
+        text = (d / "SKILL.md").read_text()
+        fm = frontmatter(text)
+        if fm is None:
+            errors.append(f"{d.name}: missing or unterminated frontmatter")
+            continue
+        name, desc = fm.get("name", ""), fm.get("description", "")
+        if name != d.name:
+            errors.append(f"{d.name}: frontmatter name '{name}' does not match directory")
+        if not NAME_RE.match(name) or len(name) > 64:
+            errors.append(f"{d.name}: name must be lowercase letters, digits, and single hyphens, at most 64 chars")
+        if not desc or len(desc) > 1024:
+            errors.append(f"{d.name}: description must be 1-1024 chars (has {len(desc)})")
+        for f in d.rglob("*"):
+            if not f.is_file() or f.suffix not in {".md", ".dot"}:
+                continue
+            body = f.read_text()
+            for s in STALE:
+                if s in body:
+                    errors.append(f"{f.relative_to(repo_root)}: stale upstream reference '{s}'")
+            for ref in set(re.findall(r"\b(jprime-[a-z0-9-]+[a-z0-9]|using-jprime)\b", body)):
+                if ref not in names:
+                    errors.append(f"{f.relative_to(repo_root)}: unknown skill '{ref}'")
+            if f.name in LINK_CHECK_SKIP:
+                continue
+            prose = re.sub(r"```.*?```", "", body, flags=re.S)
+            for link in re.findall(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", prose):
+                if re.match(r"^[a-z]+:", link):
+                    continue
+                if not (f.parent / link).exists():
+                    errors.append(f"{f.relative_to(repo_root)}: broken link {link}")
+        for script in list((d / "scripts").glob("*")) if (d / "scripts").is_dir() else []:
+            if script.is_file() and not os.access(script, os.X_OK):
+                errors.append(f"{script.relative_to(repo_root)}: script is not executable")
+    if not bootstrap_path.is_file():
+        errors.append("missing rules/bootstrap.md")
+    else:
+        boot = bootstrap_path.read_text()
+        if len(boot) > BOOTSTRAP_MAX:
+            errors.append(f"rules/bootstrap.md is over the {BOOTSTRAP_MAX}-char budget")
+        for ref in set(re.findall(r"\b(jprime-[a-z0-9-]+[a-z0-9]|using-jprime)\b", boot)):
+            if ref not in names:
+                errors.append(f"rules/bootstrap.md: unknown skill '{ref}'")
+    router = skills_root / "using-jprime" / "SKILL.md"
+    if router.is_file() and len(router.read_text()) > ROUTER_MAX:
+        errors.append(f"using-jprime/SKILL.md is over the {ROUTER_MAX}-char budget")
+    if not models_path.is_file():
+        errors.append("missing config/models.example.md")
+    else:
+        errors += [f"config/models.example.md: {e}" for e in parse_models(models_path.read_text())[1]]
+    if not quiet:
+        for e in errors:
+            say(f"FAIL {e}")
+        say(f"{len(names)} skills checked, {len(errors)} problem(s)")
+    return errors
+
+
+def parse_models(text: str) -> tuple[dict, list[str]]:
+    roles, errors = {}, []
+    for n, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith(">"):
+            continue
+        m = re.match(r"^([a-z][a-z-]*):\s*(.+)$", s)
+        if not m:
+            errors.append(f"line {n}: expected 'role: provider/model [key=value], ...'")
+            continue
+        entries = [e.strip() for e in m.group(2).split(",") if e.strip()]
+        for e in entries:
+            if e != "inherit" and not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.:-]+(\s+[A-Za-z_]+=[A-Za-z0-9_.-]+)*$", e):
+                errors.append(f"line {n}: bad entry '{e}'")
+        roles[m.group(1)] = entries
+    return roles, errors
+
+
+def cmd_validate(args, env: Env) -> int:
+    return 1 if validate_repo() else 0
+
+
+# ---------------------------------------------------------------- doctor
+
+def cmd_doctor(args, env: Env) -> int:
+    issues = 0
+
+    def report(ok: bool, msg: str) -> None:
+        nonlocal issues
+        issues += not ok
+        say(f"{'ok  ' if ok else 'WARN'} {msg}")
+
+    report(not validate_repo(quiet=True), "repository validates (run `validate` for details)")
+    want = {d.name: d for d in skill_dirs()}
+    for provider, paths in env.providers.items():
+        tdir = paths["skills"]
+        good = [n for n, src in want.items() if (tdir / n).is_symlink() and Path(os.readlink(tdir / n)) == src]
+        report(len(good) == len(want), f"{provider}: {len(good)}/{len(want)} skills linked in {tdir}")
+        broken = [p.name for p in tdir.iterdir() if p.is_symlink() and not p.exists()] if tdir.is_dir() else []
+        if broken:
+            report(False, f"{provider}: broken links {', '.join(broken)}")
+        rules = paths["rules"]
+        text = rules.read_text() if rules.is_file() else ""
+        has = BEGIN in text and block_text().strip() in text
+        if provider == "codex" and _nonempty_file(env.codex_override):
+            report(has, f"codex: effective rules {rules} (overrides AGENTS.md) {'current' if has else 'missing bootstrap block'}")
+        else:
+            report(has, f"{provider}: bootstrap block {'current' if has else 'missing or outdated'} in {rules}")
+    for profile in sorted(env.t3_antigravity.glob("*/")) if env.t3_antigravity.is_dir() else []:
+        slink = profile / "config" / "skills"
+        starget = env.providers["antigravity"]["skills"]
+        sok = slink.is_symlink() and Path(os.readlink(slink)) == starget
+        report(sok, f"T3 managed Antigravity profile {profile.name[:8]}: config/skills "
+                    f"{'links to ' + str(starget) if sok else 'not linked yet (T3 links it at the next session start)'}")
+        rlink = profile / "GEMINI.md"
+        rtarget = env.providers["antigravity"]["rules"]
+        rok = rlink.is_symlink() and Path(os.readlink(rlink)) == rtarget
+        report(rok, f"T3 managed Antigravity profile {profile.name[:8]}: GEMINI.md "
+                    f"{'links to ' + str(rtarget) if rok else 'not linked yet (T3 links it at the next session start)'}")
+    st = pstack_status(env)
+    active = [k for k, v in st.items() if v]
+    report(not active, "no conflicting pstack activation" if not active else
+           f"t3-pstack still active ({', '.join(active)}); run `tools/jprime pstack disable` to migrate")
+    sp = [str(p) for p in (env.claude_dir / "plugins/installed_plugins.json", env.codex_config)
+          if p.is_file() and "superpowers" in p.read_text()]
+    sp += [str(d / "using-superpowers") for d in (v["skills"] for v in env.providers.values()) if (d / "using-superpowers").exists()]
+    report(not sp, "Superpowers not installed" if not sp else f"Superpowers found: {', '.join(sp)}")
+    if env.models.is_file():
+        roles, errs = parse_models(env.models.read_text())
+        report(not errs, f"model preferences {env.models}: {len(roles)} roles" + (f"; {'; '.join(errs)}" if errs else ""))
+    else:
+        report(False, f"no model preferences at {env.models} (install creates one)")
+    say(f"{issues} warning(s)")
+    return 1 if issues else 0
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="jprime", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("install", "update"):
+        p = sub.add_parser(name)
+        p.add_argument("--providers", help="comma-separated: claude,codex,antigravity (default: all)")
+        p.add_argument("--dry-run", action="store_true")
+        if name == "install":
+            p.add_argument("--no-bootstrap", action="store_true", help="link skills only; leave rules files alone")
+        else:
+            p.add_argument("--no-pull", action="store_true")
+    sub.add_parser("doctor")
+    sub.add_parser("validate")
+    sub.add_parser("uninstall")
+    r = sub.add_parser("restore")
+    r.add_argument("--backup", help="restore only this snapshot")
+    r.add_argument("--list", action="store_true")
+    ps = sub.add_parser("pstack")
+    ps.add_argument("action", choices=["status", "disable", "enable"])
+    ps.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args(argv)
+    env = Env()
+    return {"install": cmd_install, "update": cmd_update, "doctor": cmd_doctor, "validate": cmd_validate,
+            "uninstall": cmd_uninstall, "restore": cmd_restore, "pstack": cmd_pstack}[args.cmd](args, env)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

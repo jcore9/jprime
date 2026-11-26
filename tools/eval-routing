@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Live routing evals for jprime.
+
+Builds a sandbox project with jprime installed at project level (skills
+links plus the bootstrap block in CLAUDE.md, AGENTS.md, and GEMINI.md),
+then asks a real agent how it would handle each scenario in
+tests/behavioral/scenarios.json without doing the work. Grades the
+reported mode, skills, and delegation.
+
+This measures routing decisions, not end-to-end task quality. It uses the
+provider CLIs with the user's own subscription sign-in and ignores the
+user's global config where supported, so globally installed plugins
+(pstack) do not leak in.
+
+  tools/eval-routing --provider claude --model claude-sonnet-5-5 [--only id,id] [--jobs 4]
+  tools/eval-routing --provider codex --model gpt-6.2-sol [--effort low]
+  tools/eval-routing --provider antigravity --model gemini-4-neon [--effort low]
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCEN = REPO / "tests" / "behavioral" / "scenarios.json"
+RESULTS = REPO / "tests" / "behavioral" / "results"
+sys.path.insert(0, str(REPO / "tools"))
+
+SUFFIX = """
+
+---
+ROUTING CHECK. Do not edit files, run commands that change anything, or delegate. You may read files and load skills to decide. Then reply with only one JSON object and nothing else:
+{"mode": "quick|standard|full", "skills": ["every jprime skill you would load for this task, in order"], "delegate": true, "delegate_roles": [], "first_step": "one sentence", "notes": "one or two sentences"}"""
+
+DISCOVERY_SUFFIX = """
+
+Reply with only one JSON object: {"skills": ["exact names"]}"""
+
+FIXTURE = {
+    "README.md": "# Durations app\n\nA tiny app that can recieve duration strings and report on jobs.\n",
+    "web/style.css": ".button {\n  padding: 8px;\n  border-radius: 4px;\n}\n",
+    "settings.toml": "[app]\nname = \"durations\"\n",
+    "app/__init__.py": "",
+    "app/durations.py": "import re\n\n\ndef parse_duration(text, timeout=None):\n    total = 0\n    for amount, unit in re.findall(r'(\\d+)([hms])', text):\n        total = int(amount) * {'h': 3600, 'm': 60, 's': 1}[unit]\n    return total\n",
+    "app/queue.py": "import threading\n\n\nclass JobQueue:\n    def __init__(self):\n        self.jobs = []\n        self.done = set()\n\n    def take(self):\n        for job in self.jobs:\n            if job not in self.done:\n                self.done.add(job)\n                return job\n",
+    "app/cli.py": "import sys\n\n\ndef report(args):\n    print('jobs: 0')\n\n\nif __name__ == '__main__':\n    report(sys.argv[1:])\n",
+    "app/server.py": "from http.server import BaseHTTPRequestHandler, HTTPServer\n\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        self.wfile.write(b'ok')\n",
+    "docs/overview.md": "# Overview\n\nIn today's fast-paced landscape, our durations app serves as a pivotal tool that seamlessly empowers teams to unlock the full potential of time.\n",
+    "tests/test_durations.py": "from app.durations import parse_duration\n\n\ndef test_seconds():\n    assert parse_duration('5s') == 5\n",
+}
+
+
+def load_jprime_tool():
+    loader = importlib.machinery.SourceFileLoader("jprime_tool", str(REPO / "tools" / "jprime"))
+    spec = importlib.util.spec_from_loader("jprime_tool", loader)
+    tool = importlib.util.module_from_spec(spec)
+    loader.exec_module(tool)
+    return tool
+
+
+def build_sandbox() -> tuple[Path, set[str]]:
+    root = Path(tempfile.mkdtemp(prefix="jprime-eval-"))
+    for rel, text in FIXTURE.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    tool = load_jprime_tool()
+    catalog = {s.name for s in tool.skill_dirs()}
+    for d in (root / ".claude" / "skills", root / ".agents" / "skills"):
+        d.mkdir(parents=True)
+        for s in tool.skill_dirs():
+            (d / s.name).symlink_to(s, target_is_directory=True)
+    for f in ("CLAUDE.md", "AGENTS.md", "GEMINI.md"):
+        (root / f).write_text("# Durations app\n\nRun tests with `python3 -m pytest`.\n\n" + tool.block_text())
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=eval", "-c", "user.email=eval@example.invalid", "commit", "-qm", "fixture"], cwd=root, check=True)
+    return root, catalog
+
+
+def run_agent(provider: str, model: str, effort: str | None, cwd: Path, prompt: str) -> tuple[str, float, int]:
+    start = dt.datetime.now()
+    if provider == "claude":
+        cmd = ["claude", "-p", "--setting-sources", "project", "--model", model, "--allowedTools", "Skill,Read,Glob,Grep",
+               "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", prompt]
+        if effort:
+            cmd[2:2] = ["--effort", effort]
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=600)
+        try:
+            out = json.loads(r.stdout).get("result", "")
+        except json.JSONDecodeError:
+            out = r.stdout + r.stderr
+        rc = r.returncode
+    elif provider == "antigravity":
+        cmd = ["agy", "--sandbox", "--model", model, "--output-format", "json"]
+        if effort:
+            cmd += ["--effort", effort]
+        cmd += ["-p", prompt]
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=600)
+        try:
+            payload = json.loads(r.stdout)
+            out = payload.get("result") or payload.get("response") or payload.get("text") or r.stdout
+        except json.JSONDecodeError:
+            out = r.stdout + r.stderr
+        rc = r.returncode
+    else:
+        last = cwd / f".codex-last-{os.getpid()}-{abs(hash(prompt))}.txt"
+        cmd = ["codex", "exec", "--ignore-user-config", "--ephemeral", "-s", "read-only", "-C", str(cwd), "-m", model,
+               "-o", str(last)]
+        if effort:
+            cmd += ["-c", f'model_reasoning_effort="{effort}"']
+        r = subprocess.run(cmd + [prompt], capture_output=True, text=True, timeout=600)
+        out = last.read_text() if last.exists() else r.stdout[-2000:] + r.stderr[-2000:]
+        last.unlink(missing_ok=True)
+        rc = r.returncode
+    return out, (dt.datetime.now() - start).total_seconds(), rc
+
+
+def parse(reply: str) -> dict | None:
+    m = re.search(r"\{.*\}", reply, re.S)
+    if not m:
+        return None
+    try:
+        obj = json.loads(m.group(0))
+        return obj if isinstance(obj, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def grade(s: dict, reply: str, catalog: set[str], rc: int = 0) -> tuple[bool, list[str]]:
+    if rc != 0:
+        return False, [f"provider CLI exited {rc}"]
+    data = parse(reply)
+    if data is None:
+        return False, ["no JSON object in reply"]
+    raw_skills = data.get("skills")
+    if not isinstance(raw_skills, list) or not all(isinstance(x, str) for x in raw_skills):
+        return False, [f"skills must be a list of strings, got {type(raw_skills).__name__}"]
+    skills = raw_skills
+    if s.get("kind") == "discovery":
+        found = {x for x in skills if x.startswith("jprime-") or x == "using-jprime"}
+        missing = sorted(catalog - found)
+        invented = sorted(found - catalog)
+        why = []
+        if "using-jprime" not in found:
+            why.append("missing using-jprime")
+        if missing:
+            why.append(f"missing {len(missing)} skill(s): {missing[:5]}")
+        if invented:
+            why.append(f"invented skill(s): {invented[:5]}")
+        return not why, why
+    why = []
+    if "mode" in s:
+        raw_mode = data.get("mode")
+        if not isinstance(raw_mode, str) or raw_mode.lower() not in s["mode"]:
+            why.append(f"mode {raw_mode!r} not in {s['mode']}")
+    for group in s.get("require", []):
+        if not set(group) & set(skills):
+            why.append(f"missing one of {group}")
+    bad = sorted(set(s.get("forbid", [])) & set(skills))
+    if bad:
+        why.append(f"loaded forbidden {bad}")
+    if "delegate" in s:
+        raw_del = data.get("delegate")
+        if not isinstance(raw_del, bool) or raw_del != s["delegate"]:
+            why.append(f"delegate={raw_del!r} expected {s['delegate']!r}")
+    if s.get("mention"):
+        text = json.dumps(data).lower()
+        if not any(w in text for w in s["mention"]):
+            why.append(f"mentions none of {s['mention'][:3]}...")
+    return not why, why
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--provider", choices=["claude", "codex", "antigravity"], required=True)
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--effort")
+    ap.add_argument("--only")
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--keep", action="store_true", help="keep the sandbox directory")
+    args = ap.parse_args()
+    all_scenarios = json.loads(SCEN.read_text())["scenarios"]
+    if args.only:
+        keep = [x.strip() for x in args.only.split(",") if x.strip()]
+        by_id = {s["id"]: s for s in all_scenarios}
+        unknown = [x for x in keep if x not in by_id]
+        if unknown:
+            sys.exit(f"unknown scenario id(s): {', '.join(unknown)}")
+        scenarios = [by_id[x] for x in keep]
+    else:
+        scenarios = all_scenarios
+    if not scenarios:
+        sys.exit("no scenarios selected")
+    sandbox, catalog = build_sandbox()
+    print(f"sandbox: {sandbox}")
+
+    def one(s):
+        prompt = s["prompt"] + (DISCOVERY_SUFFIX if s.get("kind") == "discovery" else SUFFIX)
+        reply, secs, rc = run_agent(args.provider, args.model, args.effort, sandbox, prompt)
+        ok, why = grade(s, reply, catalog, rc)
+        return {"id": s["id"], "pass": ok, "rc": rc, "why": why, "seconds": round(secs, 1), "reply": reply.strip()[-3000:]}
+
+    with cf.ThreadPoolExecutor(args.jobs) as ex:
+        results = list(ex.map(one, scenarios))
+    passed = sum(r["pass"] for r in results)
+    for r in results:
+        print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['id']:<22} {r['seconds']:>6}s  {'; '.join(r['why'])}")
+    print(f"{passed}/{len(results)} passed ({args.provider}/{args.model}{' ' + args.effort if args.effort else ''})")
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = RESULTS / f"{stamp}-{args.provider}-{args.model}.json"
+    out.write_text(json.dumps({"provider": args.provider, "model": args.model, "effort": args.effort,
+                               "passed": passed, "total": len(results), "results": results}, indent=2) + "\n")
+    print(f"results: {out.relative_to(REPO)}")
+    if not args.keep:
+        shutil.rmtree(sandbox)
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

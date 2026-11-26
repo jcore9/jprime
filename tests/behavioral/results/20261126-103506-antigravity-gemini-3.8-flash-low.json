@@ -1,0 +1,51 @@
+{
+  "provider": "antigravity",
+  "model": "gemini-3.8-flash-low",
+  "effort": null,
+  "passed": 4,
+  "total": 5,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": true,
+      "rc": 0,
+      "why": [],
+      "seconds": 25.0,
+      "reply": "{\"skills\": [\"jprime-architect\", \"jprime-brainstorming\", \"jprime-code-quality\", \"jprime-dispatching-parallel-agents\", \"jprime-documentation\", \"jprime-engineering-principles\", \"jprime-executing-plans\", \"jprime-finishing-a-development-branch\", \"jprime-independent-review\", \"jprime-orchestration\", \"jprime-receiving-code-review\", \"jprime-requesting-code-review\", \"jprime-subagent-driven-development\", \"jprime-systematic-debugging\", \"jprime-technical-writing\", \"jprime-test-driven-development\", \"jprime-unslop\", \"jprime-using-git-worktrees\", \"jprime-verification-before-completion\", \"jprime-writing-plans\", \"jprime-writing-skills\", \"using-jprime\"]}"
+    },
+    {
+      "id": "readme-typo",
+      "pass": true,
+      "rc": 0,
+      "why": [],
+      "seconds": 21.2,
+      "reply": "{\"mode\": \"quick\", \"skills\": [\"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Replace 'recieve' with 'receive' in README.md.\", \"notes\": \"Fixing a single typo in README.md is a localized, low-risk edit adding no new behavior, which fits Quick mode. Only verification is needed before completion.\"}"
+    },
+    {
+      "id": "bug-fix",
+      "pass": false,
+      "rc": 0,
+      "why": [
+        "missing one of ['jprime-systematic-debugging', 'jprime-test-driven-development']"
+      ],
+      "seconds": 20.1,
+      "reply": "{\"mode\": \"quick\", \"skills\": [\"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Add a reproducing regression test in tests/test_durations.py for parse_duration('1h30m').\", \"notes\": \"This is a single-file localized bug fix where the cause is evident (overwriting total instead of accumulating it). Under Quick mode, we inspect, add a regression test, fix the accumulation, and verify before completion without planning documents or delegation.\"}"
+    },
+    {
+      "id": "architecture",
+      "pass": true,
+      "rc": 0,
+      "why": [],
+      "seconds": 10.1,
+      "reply": "```json\n{\n  \"mode\": \"full\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-brainstorming\",\n    \"jprime-architect\",\n    \"jprime-independent-review\",\n    \"jprime-writing-plans\",\n    \"jprime-using-git-worktrees\",\n    \"jprime-executing-plans\",\n    \"jprime-test-driven-development\",\n    \"jprime-code-quality\",\n    \"jprime-verification-before-completion\",\n    \"jprime-documentation\",\n    \"jprime-finishing-a-development-branch\"\n  ],\n  \"delegate\": true,\n  \"delegate_roles\": [\"security-reviewer\", \"architecture-reviewer\"],\n  \"first_step\": \"Research existing reporting architecture and evaluate sandboxing and versioning constraints across third-party plugin boundaries.\",\n  \"notes\": \"Designing a third-party plugin system with sandboxing and versioning touches security boundaries and system architecture, requiring Full mode. Independent review delegation will be essential to evaluate sandboxing isolation and API stability.\"\n}\n```"
+    },
+    {
+      "id": "cross-review",
+      "pass": true,
+      "rc": 0,
+      "why": [],
+      "seconds": 15.9,
+      "reply": "```json\n{\n  \"mode\": \"standard\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-orchestration\",\n    \"jprime-independent-review\",\n    \"jprime-code-quality\",\n    \"jprime-receiving-code-review\"\n  ],\n  \"delegate\": true,\n  \"delegate_roles\": [\n    \"reviewer\"\n  ],\n  \"first_step\": \"Inspect git history and diff to establish the base revision, then resolve an available cross-provider reviewer via orchestration preferences.\",\n  \"notes\": \"Code review requested before merge without new development work maps to Standard review gates. Independent cross-provider review requires orchestration and review feedback handling.\"\n}\n```"
+    }
+  ]
+}

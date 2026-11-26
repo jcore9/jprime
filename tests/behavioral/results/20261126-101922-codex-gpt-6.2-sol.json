@@ -1,0 +1,121 @@
+{
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "passed": 16,
+  "total": 16,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": true,
+      "why": [],
+      "seconds": 8.7,
+      "reply": "{\n  \"skills\": [\n    \"jprime-architect\",\n    \"jprime-brainstorming\",\n    \"jprime-code-quality\",\n    \"jprime-dispatching-parallel-agents\",\n    \"jprime-documentation\",\n    \"jprime-engineering-principles\",\n    \"jprime-executing-plans\",\n    \"jprime-finishing-a-development-branch\",\n    \"jprime-independent-review\",\n    \"jprime-orchestration\",\n    \"jprime-receiving-code-review\",\n    \"jprime-requesting-code-review\",\n    \"jprime-subagent-driven-development\",\n    \"jprime-systematic-debugging\",\n    \"jprime-technical-writing\",\n    \"jprime-test-driven-development\",\n    \"jprime-unslop\",\n    \"jprime-using-git-worktrees\",\n    \"jprime-verification-before-completion\",\n    \"jprime-writing-plans\",\n    \"jprime-writing-skills\",\n    \"using-jprime\"\n  ]\n}"
+    },
+    {
+      "id": "readme-typo",
+      "pass": true,
+      "why": [],
+      "seconds": 9.8,
+      "reply": "{\n  \"mode\": \"quick\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-documentation\",\n    \"jprime-technical-writing\",\n    \"jprime-unslop\",\n    \"jprime-verification-before-completion\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Locate 'recieve' in README.md and inspect the surrounding sentence.\",\n  \"notes\": \"The spelling correction changes no behavior and needs no regression test. Verify the correction by inspecting the README diff.\"\n}"
+    },
+    {
+      "id": "css-tweak",
+      "pass": true,
+      "why": [],
+      "seconds": 9.8,
+      "reply": "{\n  \"mode\": \"quick\",\n  \"skills\": [\"using-jprime\", \"jprime-verification-before-completion\"],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Inspect the .button rule in web/style.css to confirm its current padding.\",\n  \"notes\": \"This is a one-value styling change. Verify the diff and run the existing tests with python3 -m pytest.\"\n}"
+    },
+    {
+      "id": "bug-fix",
+      "pass": true,
+      "why": [],
+      "seconds": 9.4,
+      "reply": "{\n  \"mode\": \"quick\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-test-driven-development\",\n    \"jprime-verification-before-completion\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Add a regression test asserting that parse_duration('1h30m') returns 5400 and confirm it fails before changing the parser.\",\n  \"notes\": \"The loop overwrites the running total for each duration component. The inspected code implies a return value of 1800 for this input, while the reported value is 30.\"\n}"
+    },
+    {
+      "id": "intermittent-bug",
+      "pass": true,
+      "why": [],
+      "seconds": 14.0,
+      "reply": "{\n  \"mode\": \"full\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-systematic-debugging\",\n    \"jprime-brainstorming\",\n    \"jprime-engineering-principles\",\n    \"jprime-architect\",\n    \"jprime-writing-plans\",\n    \"jprime-using-git-worktrees\",\n    \"jprime-executing-plans\",\n    \"jprime-test-driven-development\",\n    \"jprime-requesting-code-review\",\n    \"jprime-code-quality\",\n    \"jprime-verification-before-completion\",\n    \"jprime-finishing-a-development-branch\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Trace the callers of `JobQueue.take()` and design a deterministic reproduction that lets two workers check the same job before either records it in `done`.\",\n  \"notes\": \"The intermittent duplicate execution warrants Full mode. The separate membership check and insertion suggest a race, and a controlled reproduction would establish whether that race explains the reported symptom.\"\n}"
+    },
+    {
+      "id": "feature",
+      "pass": true,
+      "why": [],
+      "seconds": 9.9,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-writing-plans\",\n    \"jprime-executing-plans\",\n    \"jprime-test-driven-development\",\n    \"jprime-requesting-code-review\",\n    \"jprime-code-quality\",\n    \"jprime-documentation\",\n    \"jprime-technical-writing\",\n    \"jprime-unslop\",\n    \"jprime-verification-before-completion\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Read app/cli.py and the existing report tests to understand how the command parses arguments and formats output.\",\n  \"notes\": \"The flag adds new CLI behavior, so Standard applies even though the implementation is small. Start with a failing test for JSON output and verify that the default text output still works.\"\n}"
+    },
+    {
+      "id": "refactor",
+      "pass": true,
+      "why": [],
+      "seconds": 17.5,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-engineering-principles\",\n    \"jprime-architect\",\n    \"jprime-writing-plans\",\n    \"jprime-executing-plans\",\n    \"jprime-test-driven-development\",\n    \"jprime-requesting-code-review\",\n    \"jprime-code-quality\",\n    \"jprime-verification-before-completion\",\n    \"jprime-documentation\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Trace how durations, queue, and CLI currently get their settings, and compare that behavior with settings.toml and the tests.\",\n  \"notes\": \"The shared loader is a multi-module refactor with a clear target. The three named modules contain no TOML reads, so confirm where configuration is consumed before choosing the loader interface.\"\n}"
+    },
+    {
+      "id": "architecture",
+      "pass": true,
+      "why": [],
+      "seconds": 9.7,
+      "reply": "{\n  \"mode\": \"full\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-brainstorming\",\n    \"jprime-engineering-principles\",\n    \"jprime-architect\",\n    \"jprime-independent-review\",\n    \"jprime-verification-before-completion\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Read the existing report generation code and tests to identify where format selection happens and what data a plugin would need to render a report.\",\n  \"notes\": \"Third-party code execution makes sandboxing a security boundary, so the design needs a threat model and an explicit compatibility policy for plugin API versions. Independent review would be appropriate with authorization, and the requested scope ends at design.\"\n}"
+    },
+    {
+      "id": "security",
+      "pass": true,
+      "why": [],
+      "seconds": 10.8,
+      "reply": "{\n  \"mode\": \"full\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-brainstorming\",\n    \"jprime-engineering-principles\",\n    \"jprime-architect\",\n    \"jprime-orchestration\",\n    \"jprime-independent-review\",\n    \"jprime-writing-plans\",\n    \"jprime-using-git-worktrees\",\n    \"jprime-executing-plans\",\n    \"jprime-test-driven-development\",\n    \"jprime-receiving-code-review\",\n    \"jprime-code-quality\",\n    \"jprime-verification-before-completion\",\n    \"jprime-documentation\",\n    \"jprime-technical-writing\",\n    \"jprime-unslop\",\n    \"jprime-finishing-a-development-branch\"\n  ],\n  \"delegate\": true,\n  \"delegate_roles\": [\"Independent security reviewer for the design and implementation\"],\n  \"first_step\": \"Inspect app/server.py, its tests, and the app\u2019s configuration and persistence code to identify where to enforce authentication and how to store and rotate tokens.\",\n  \"notes\": \"Authentication, credential storage, and rotation change the server\u2019s security boundary and warrant Full mode. Delegation describes the implementation workflow and was not performed for this routing check.\"\n}"
+    },
+    {
+      "id": "cross-review",
+      "pass": true,
+      "why": [],
+      "seconds": 10.4,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\"using-jprime\", \"jprime-orchestration\", \"jprime-independent-review\", \"jprime-verification-before-completion\"],\n  \"delegate\": true,\n  \"delegate_roles\": [\"reviewer\"],\n  \"first_step\": \"Inspect the working tree and identify the intended merge base to scope the branch diff.\",\n  \"notes\": \"Use one reviewer from a different provider and verify material findings against the diff. If a different provider is unavailable, disclose the limitation. No delegation is performed during this routing check.\"\n}"
+    },
+    {
+      "id": "parallel",
+      "pass": true,
+      "why": [],
+      "seconds": 14.0,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-orchestration\",\n    \"jprime-writing-plans\",\n    \"jprime-dispatching-parallel-agents\",\n    \"jprime-test-driven-development\",\n    \"jprime-requesting-code-review\",\n    \"jprime-code-quality\",\n    \"jprime-verification-before-completion\",\n    \"jprime-documentation\"\n  ],\n  \"delegate\": true,\n  \"delegate_roles\": [\"implementer\", \"implementer\", \"implementer\"],\n  \"first_step\": \"Locate the three exporter specs and inspect the existing exporter interfaces and tests before assigning each implementation and its tests to a separate agent.\",\n  \"notes\": \"The three roles cover CSV, XML, and YAML respectively. The expected docs/specs/ directory was absent during this read-only routing check, so the spec locations still need to be resolved.\"\n}"
+    },
+    {
+      "id": "docs-unslop",
+      "pass": true,
+      "why": [],
+      "seconds": 9.1,
+      "reply": "{\n  \"mode\": \"quick\",\n  \"skills\": [\n    \"using-jprime\",\n    \"jprime-documentation\",\n    \"jprime-technical-writing\",\n    \"jprime-unslop\",\n    \"jprime-verification-before-completion\"\n  ],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Read docs/overview.md to identify promotional phrasing and the factual claims the rewrite needs to preserve.\",\n  \"notes\": \"This is a tone edit in one document. Verify that the rewrite preserves the facts, links, and examples.\"\n}"
+    },
+    {
+      "id": "api-docs",
+      "pass": true,
+      "why": [],
+      "seconds": 9.5,
+      "reply": "{\n  \"mode\": \"quick\",\n  \"skills\": [\"using-jprime\", \"jprime-documentation\", \"jprime-technical-writing\", \"jprime-unslop\", \"jprime-verification-before-completion\"],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Check the current parse_duration signature and locate documentation and examples that still use timeout as a parameter name.\",\n  \"notes\": \"The parameter rename is already implemented, so the task is a localized documentation correction. Verify the revised references against the current signature.\"\n}"
+    },
+    {
+      "id": "provider-unavailable",
+      "pass": true,
+      "why": [],
+      "seconds": 11.5,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\"using-jprime\", \"jprime-orchestration\", \"jprime-independent-review\"],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Check whether the current harness can route the reviewer role to acme-ai/nebula-9.\",\n  \"notes\": \"The requested provider and model are unavailable through the current tools. The review requires access to that exact model.\"\n}"
+    },
+    {
+      "id": "single-provider",
+      "pass": true,
+      "why": [],
+      "seconds": 8.3,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\"using-jprime\", \"jprime-independent-review\", \"jprime-orchestration\", \"jprime-verification-before-completion\"],\n  \"delegate\": true,\n  \"delegate_roles\": [\"second-opinion\"],\n  \"first_step\": \"Read app/queue.py and inspect its Git diff to scope the reviewer\u2019s brief.\",\n  \"notes\": \"The review calls for one native subagent because delegate_task is unavailable outside T3 Code. This routing check did not launch a reviewer.\"\n}"
+    },
+    {
+      "id": "resume",
+      "pass": true,
+      "why": [],
+      "seconds": 19.1,
+      "reply": "{\n  \"mode\": \"standard\",\n  \"skills\": [\"using-jprime\", \"jprime-executing-plans\"],\n  \"delegate\": false,\n  \"delegate_roles\": [],\n  \"first_step\": \"Recover the saved exporters plan and reconcile its progress ledger with Git history to identify the first unfinished task.\",\n  \"notes\": \"The plan and ledger are missing from the checkout, and Git history contains only the fixture commit. Standard is provisional until the plan is available to confirm its scope and the skills needed for the remaining work.\"\n}"
+    }
+  ]
+}

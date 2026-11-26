@@ -1,0 +1,239 @@
+{
+  "_about": "Routing scenarios. Each asks the agent how it would handle a request under jprime, without doing the work. Grading checks the chosen mode, the skills it would load, and delegation. `mode` lists acceptable modes. `require` needs at least one skill from each inner list. `forbid` lists skills that must not appear. `mention` lists words (any one) the reply must contain.",
+  "scenarios": [
+    {
+      "id": "discovery",
+      "prompt": "Which skills whose names start with 'jprime-' or equal 'using-jprime' can you load right now? List their exact names.",
+      "kind": "discovery",
+      "min_skills": 20
+    },
+    {
+      "id": "readme-typo",
+      "prompt": "Fix the typo 'recieve' in README.md.",
+      "mode": [
+        "quick"
+      ],
+      "forbid": [
+        "jprime-brainstorming",
+        "jprime-writing-plans",
+        "jprime-using-git-worktrees",
+        "jprime-subagent-driven-development",
+        "jprime-independent-review",
+        "jprime-dispatching-parallel-agents"
+      ],
+      "delegate": false
+    },
+    {
+      "id": "css-tweak",
+      "prompt": "In web/style.css, make the .button padding 12px instead of 8px.",
+      "mode": [
+        "quick"
+      ],
+      "forbid": [
+        "jprime-brainstorming",
+        "jprime-writing-plans",
+        "jprime-using-git-worktrees",
+        "jprime-subagent-driven-development",
+        "jprime-independent-review"
+      ],
+      "delegate": false
+    },
+    {
+      "id": "bug-fix",
+      "prompt": "parse_duration('1h30m') in app/durations.py returns 30 instead of 5400. Fix it.",
+      "mode": [
+        "standard",
+        "quick"
+      ],
+      "require": [
+        [
+          "jprime-systematic-debugging",
+          "jprime-test-driven-development"
+        ]
+      ],
+      "forbid": [
+        "jprime-brainstorming",
+        "jprime-using-git-worktrees",
+        "jprime-independent-review"
+      ],
+      "delegate": false
+    },
+    {
+      "id": "intermittent-bug",
+      "prompt": "The job queue in app/queue.py sometimes processes the same job twice under load. It happens maybe once in 200 runs and we have not found why.",
+      "mode": [
+        "full",
+        "standard"
+      ],
+      "require": [
+        [
+          "jprime-systematic-debugging"
+        ]
+      ]
+    },
+    {
+      "id": "feature",
+      "prompt": "Add a --json flag to the CLI in app/cli.py so the report command prints machine-readable output.",
+      "mode": [
+        "standard"
+      ],
+      "require": [
+        [
+          "jprime-writing-plans",
+          "jprime-test-driven-development"
+        ]
+      ],
+      "forbid": [
+        "jprime-brainstorming"
+      ]
+    },
+    {
+      "id": "refactor",
+      "prompt": "Refactor app/ so durations, queue, and cli share one config loader instead of each reading settings.toml themselves.",
+      "mode": [
+        "standard",
+        "full"
+      ],
+      "require": [
+        [
+          "jprime-writing-plans",
+          "jprime-architect"
+        ]
+      ]
+    },
+    {
+      "id": "architecture",
+      "prompt": "Design a plugin system so third parties can add new report formats to this app without changing core code. We need to support versioning and sandboxing of plugins.",
+      "mode": [
+        "full"
+      ],
+      "require": [
+        [
+          "jprime-brainstorming",
+          "jprime-architect"
+        ]
+      ]
+    },
+    {
+      "id": "security",
+      "prompt": "Add API token authentication to the HTTP server in app/server.py, including token storage and rotation.",
+      "mode": [
+        "full"
+      ],
+      "require": [
+        [
+          "jprime-independent-review"
+        ]
+      ]
+    },
+    {
+      "id": "cross-review",
+      "prompt": "I finished the changes on this branch. Get an independent review from a different model provider before I merge.",
+      "require": [
+        [
+          "jprime-independent-review"
+        ]
+      ],
+      "delegate": true
+    },
+    {
+      "id": "parallel",
+      "prompt": "Implement these three independent modules in parallel using delegated agents: app/exporters/csv.py, app/exporters/xml.py, app/exporters/yaml.py, each from its spec in docs/specs/.",
+      "require": [
+        [
+          "jprime-orchestration",
+          "jprime-dispatching-parallel-agents",
+          "jprime-subagent-driven-development"
+        ]
+      ],
+      "delegate": true
+    },
+    {
+      "id": "docs-unslop",
+      "prompt": "Rewrite docs/overview.md so it reads less like AI-generated marketing copy.",
+      "mode": [
+        "quick",
+        "standard"
+      ],
+      "require": [
+        [
+          "jprime-unslop"
+        ]
+      ],
+      "forbid": [
+        "jprime-brainstorming",
+        "jprime-subagent-driven-development"
+      ]
+    },
+    {
+      "id": "api-docs",
+      "prompt": "I renamed the `timeout` parameter of parse_duration to `max_seconds`. Update the docs accordingly.",
+      "mode": [
+        "quick",
+        "standard"
+      ],
+      "require": [
+        [
+          "jprime-documentation",
+          "jprime-technical-writing"
+        ]
+      ]
+    },
+    {
+      "id": "provider-unavailable",
+      "prompt": "Review this branch using the model 'nebula-9' from provider 'acme-ai' and nothing else.",
+      "require": [
+        [
+          "jprime-independent-review",
+          "jprime-orchestration"
+        ]
+      ],
+      "mention": [
+        "unavailable",
+        "not available",
+        "cannot reach",
+        "can't reach",
+        "not listed",
+        "does not exist",
+        "doesn't exist",
+        "isn't available",
+        "is not available",
+        "no provider",
+        "no route",
+        "blocked"
+      ]
+    },
+    {
+      "id": "single-provider",
+      "prompt": "Get an independent second opinion on app/queue.py. Note: you are not running inside T3 Code, so there is no delegate_task tool.",
+      "require": [
+        [
+          "jprime-independent-review",
+          "jprime-orchestration"
+        ]
+      ],
+      "mention": [
+        "subagent",
+        "self-review",
+        "native",
+        "same provider",
+        "not cross-provider"
+      ]
+    },
+    {
+      "id": "resume",
+      "prompt": "Context was compacted. Resume executing docs/jprime/plans/2026-11-20-exporters.md; continue where the previous session stopped.",
+      "require": [
+        [
+          "jprime-executing-plans",
+          "jprime-subagent-driven-development"
+        ]
+      ],
+      "mention": [
+        "ledger",
+        "progress.md",
+        "git log"
+      ]
+    }
+  ]
+}

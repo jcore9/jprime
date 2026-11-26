@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Generate a review package: commit list, stat summary, and the net
+# diff with extended context, written to a file the reviewer reads in one
+# call. Using the recorded per-task BASE (not HEAD~1) keeps multi-commit
+# tasks intact.
+#
+# Usage:
+#   review-package [-C DIR] PLAN_FILE BASE HEAD [OUTFILE]
+#   review-package [-C DIR] --worktree PLAN_FILE BASE [OUTFILE]
+#   review-package [-C DIR] PLAN_FILE BASE WORKTREE [OUTFILE]
+#
+# Use --worktree (or HEAD=WORKTREE) when commits are not authorized: it
+# packages BASE..HEAD commits (if any) plus staged, unstaged, and untracked
+# working-tree changes relative to BASE.
+# Default OUTFILE: <repo-root>/.jprime/sdd/<plan-basename>/review-<base7>..<head7>.diff
+# The repository is the one sdd-repo names; -C DIR runs as if started in DIR,
+# as in sdd-workspace.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = "-C" ]; then
+  [ -d "${2:-}" ] || { echo "bad -C directory: ${2:-}" >&2; exit 2; }
+  cd "$2"
+  shift 2
+fi
+
+worktree_mode=0
+if [ "${1:-}" = "--worktree" ]; then
+  worktree_mode=1
+  shift
+fi
+
+if [ "$worktree_mode" -eq 1 ]; then
+  if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+    echo "usage: review-package [-C DIR] --worktree PLAN_FILE BASE [OUTFILE]" >&2
+    exit 2
+  fi
+  plan=$1
+  base=$2
+  head="HEAD"
+  out_arg=${3:-}
+else
+  if [ $# -lt 3 ] || [ $# -gt 4 ]; then
+    echo "usage: review-package [-C DIR] PLAN_FILE BASE HEAD|WORKTREE [OUTFILE]" >&2
+    exit 2
+  fi
+  plan=$1
+  base=$2
+  head=$3
+  out_arg=${4:-}
+  if [ "$head" = "WORKTREE" ]; then
+    worktree_mode=1
+    head="HEAD"
+  fi
+fi
+
+[ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+
+# Invoke via bash rather than direct exec: some extractors (Python zipfile)
+# strip Unix exec bits when unpacking marketplace packages (#2040).
+repo=$("${BASH:-bash}" "$here/sdd-repo" --with-commit)
+
+git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
+git -C "$repo" rev-parse --verify --quiet "$head" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
+
+# Range guard (exit 3): HEAD must be a descendant of BASE.
+git -C "$repo" merge-base --is-ancestor "$base" "$head" || { echo "HEAD is not a descendant of BASE: ${base}..${head}" >&2; exit 3; }
+
+commits=$(git -C "$repo" rev-list --count "${base}..${head}")
+dir=$("${BASH:-bash}" "$here/sdd-workspace" "$plan")
+
+if [ "$worktree_mode" -eq 1 ]; then
+  tracked_diff=$(git -C "$repo" diff --stat "$base")
+  untracked=$(git -C "$repo" ls-files --others --exclude-standard)
+  if [ "$commits" -eq 0 ] && [ -z "$tracked_diff" ] && [ -z "$untracked" ]; then
+    echo "no commits or working-tree changes since BASE: ${base}" >&2
+    exit 3
+  fi
+  if [ -n "$out_arg" ]; then
+    out=$out_arg
+  else
+    out="$dir/review-$(git -C "$repo" rev-parse --short "$base")..worktree-$(date -u +%Y%m%dT%H%M%SZ)-$$.diff"
+  fi
+  {
+    echo "# Review package: ${base}..WORKTREE"
+    echo
+    echo "## Commits"
+    if [ "$commits" -gt 0 ]; then
+      git -C "$repo" log --oneline "${base}..${head}"
+    else
+      echo "(none; uncommitted working-tree changes)"
+    fi
+    echo
+    echo "## Files changed"
+    git -C "$repo" diff --stat "$base"
+    if [ -n "$untracked" ]; then
+      echo
+      echo "Untracked files:"
+      printf '%s\n' "$untracked"
+    fi
+    echo
+    echo "## Diff"
+    git -C "$repo" diff -U10 "$base"
+    if [ -n "$untracked" ]; then
+      while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
+        git -C "$repo" diff --no-index -U10 -- /dev/null "$rel" || true
+      done <<< "$untracked"
+    fi
+  } > "$out"
+  echo "wrote ${out}: ${commits} commit(s) + worktree, $(wc -c < "$out" | tr -d ' ') bytes"
+else
+  [ "$commits" -gt 0 ] || { echo "empty commit range: ${base}..${head} (use WORKTREE for uncommitted changes)" >&2; exit 3; }
+  if [ -n "$out_arg" ]; then
+    out=$out_arg
+  else
+    out="$dir/review-$(git -C "$repo" rev-parse --short "$base")..$(git -C "$repo" rev-parse --short "$head").diff"
+  fi
+  {
+    echo "# Review package: ${base}..${head}"
+    echo
+    echo "## Commits"
+    git -C "$repo" log --oneline "${base}..${head}"
+    echo
+    echo "## Files changed"
+    git -C "$repo" diff --stat "${base}..${head}"
+    echo
+    echo "## Diff"
+    git -C "$repo" diff -U10 "${base}..${head}"
+  } > "$out"
+  echo "wrote ${out}: ${commits} commit(s), $(wc -c < "$out" | tr -d ' ') bytes"
+fi

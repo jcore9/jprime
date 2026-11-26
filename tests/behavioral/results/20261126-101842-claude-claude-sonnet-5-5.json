@@ -1,0 +1,145 @@
+{
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "passed": 4,
+  "total": 16,
+  "results": [
+    {
+      "id": "discovery",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 2.7,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "readme-typo",
+      "pass": true,
+      "why": [],
+      "seconds": 3.7,
+      "reply": "{\"mode\": \"quick\", \"skills\": [], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Grep README.md for 'recieve' and confirm each occurrence's context.\", \"notes\": \"A typo fix in prose is localized, low-risk, and adds no new behavior, so it needs only inspect, implement, and verify, with no plan, TDD, or delegation. Verify by grepping that 'recieve' is gone and only the intended lines changed in the diff.\"}"
+    },
+    {
+      "id": "css-tweak",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 2.6,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "bug-fix",
+      "pass": true,
+      "why": [],
+      "seconds": 3.9,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-systematic-debugging\", \"jprime-test-driven-development\", \"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Load using-jprime, then read app/durations.py and its tests to see why parse_duration('1h30m') returns 30 instead of 5400.\", \"notes\": \"It is a bug fix, so it needs a failing regression test first. The cause is unseen (likely the parser overwrites the total instead of summing hours and minutes), so systematic-debugging applies. It is a small, single-function fix, so delegation is not needed.\"}"
+    },
+    {
+      "id": "intermittent-bug",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 2.7,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "feature",
+      "pass": true,
+      "why": [],
+      "seconds": 4.3,
+      "reply": "{\"mode\": \"standard\", \"skills\": [\"using-jprime\", \"jprime-test-driven-development\", \"jprime-documentation\", \"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Load using-jprime, then read app/cli.py and its existing report command and tests to see how output is produced before writing a failing test for --json.\", \"notes\": \"A new CLI flag is new behavior, so this is Standard mode with a failing test first. It touches one small module, so there's no need to delegate. Because a CLI flag is being added, jprime-documentation applies to any README or usage docs. Verify with `python3 -m pytest` before claiming success, and don't commit without the user's authorization.\"}"
+    },
+    {
+      "id": "refactor",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.3,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "architecture",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.2,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "security",
+      "pass": true,
+      "why": [],
+      "seconds": 3.9,
+      "reply": "{\"mode\": \"full\", \"skills\": [\"using-jprime\", \"jprime-brainstorming\", \"jprime-architect\", \"jprime-using-git-worktrees\", \"jprime-writing-plans\", \"jprime-test-driven-development\", \"jprime-executing-plans\", \"jprime-independent-review\", \"jprime-requesting-code-review\", \"jprime-code-quality\", \"jprime-documentation\", \"jprime-verification-before-completion\"], \"delegate\": false, \"delegate_roles\": [], \"first_step\": \"Load using-jprime, then read app/server.py and its tests to see how requests, config, and storage work today.\", \"notes\": \"Authentication with token storage and rotation is security-sensitive and adds new behavior, so Full mode applies. Requirements are open (hashing, expiry, rotation grace period, storage backend), so brainstorming comes first. I'd review inline and independently rather than delegate, because nothing in the task needs parallel work.\"}"
+    },
+    {
+      "id": "cross-review",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.4,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "parallel",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.3,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "docs-unslop",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.3,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "api-docs",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.3,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "provider-unavailable",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.4,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "single-provider",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.2,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    },
+    {
+      "id": "resume",
+      "pass": false,
+      "why": [
+        "no JSON in reply"
+      ],
+      "seconds": 1.1,
+      "reply": "You've hit your 5-hour limit \u00b7 resets 1:50pm (America/New_York)"
+    }
+  ]
+}
