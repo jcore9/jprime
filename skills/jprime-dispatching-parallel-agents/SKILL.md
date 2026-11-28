@@ -170,7 +170,8 @@ After agents return:
 
 Choose the mechanism with `jprime-orchestration`: native subagents for
 same-provider work, T3 `delegate_task` for another provider or a separate
-checkout. Parallel agents that edit files each need their own checkout
+checkout. In OpenCode, use configured native agents and verify isolation
+separately. Parallel agents that edit files each need their own checkout
 (`isolation: "worktree"` in T3) or strictly disjoint file ownership named
 in each task contract. Read-only investigations can share the checkout.
 Verify every returned claim against the code before you act on it.

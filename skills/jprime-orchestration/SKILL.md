@@ -37,7 +37,13 @@ Roles are reusable. One model can fill several. Typical roles:
 1. **User instruction wins.** A model or provider the user names for this
    task is used as named. If it is unavailable, say so and ask; never
    substitute it silently.
-2. **Model preferences file:** `${XDG_CONFIG_HOME:-~/.config}/jprime/models.md`.
+2. **Standalone OpenCode:** use the configured and permitted native agents
+   as the model catalog instead of the T3 model sheet below. Prefer agents
+   whose actual model and provider meet the requested role. Verify distinct
+   providers for independent review or council; disclose degraded gates.
+   Never guess provider IDs or effort settings.
+
+   **Model preferences file (T3):** `${XDG_CONFIG_HOME:-~/.config}/jprime/models.md`.
    Each line is `role: provider/model key=value, provider/model ...`.
    Entries are in preference order. `inherit` means the lead's own model.
    If the file is missing, use `../../config/models.example.md` relative to
@@ -67,8 +73,9 @@ work across subscriptions per the preferences file. When a delegate fails
 with a quota, rate-limit, or authentication error, treat that provider as
 exhausted for the session, move to the next entry, and report it.
 
-**Billing.** Use only providers T3 runs through the user's own
-subscription sign-in. Never call a separately billed API (an API key,
+**Billing.** In T3, use providers running through the user's own
+subscription sign-in. In OpenCode, use the user's authorized configured
+providers; do not assume that they are subscription-based. Never call a separately billed API (an API key,
 a paid endpoint) without the user's explicit authorization. Never work
 around a provider's rate limits, authentication, or terms.
 
@@ -85,6 +92,10 @@ tool names per harness. In T3 Code:
   a background child, or a linked machine.
 - Never start a new top-level thread for delegation. "Delegate",
   "subagent", and "parallel" do not mean a new thread.
+- **OpenCode:** choose a permitted configured native subagent, following
+  the OpenCode section of the tool map. Confirm the model/provider and
+  verify any claimed isolation separately. Follow the native completion
+  contract rather than T3's wakeup or polling mechanisms.
 - **Without T3:** use the harness's native subagent tool. Without one,
   do the work yourself and say which independent gate that cost.
 

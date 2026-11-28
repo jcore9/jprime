@@ -36,6 +36,30 @@ Constraints enforced by T3:
 - No MCP tool reports usage or quota. Usage is visible to the user in
   T3's Usage page.
 
+## OpenCode (standalone)
+
+Load skills using the advertised `skill` tool. OpenCode discovers skills
+and global instructions natively. Read supporting files relative to the
+skill directory. Use the actual tool schema in your installed version.
+
+| Action | OpenCode mechanism |
+|---|---|
+| Dispatch | Native `subagent` (v2) or `task` (v1); select a permitted configured agent and supply the complete task contract |
+| Wait | Follow the native tool contract; a launch receipt is not a completed child report |
+| Model selection | Choose a configured agent with the requested model/provider/variant; do not invent per-call overrides |
+| Track tasks | Native todo tools if available, otherwise the plan and progress ledger |
+| Workspace isolation | Use native worktree/session tools if available; otherwise follow the git worktree skill |
+
+Do not call T3-specific tools unless they are actually available. Confirm
+provider/model before claiming cross-provider review; a distinct agent name
+is not evidence. Do not assume a child has a separate checkout. Give shared
+writers disjoint file ownership. Start fresh reviewers for each round.
+Respect permissions and billing; never bypass them or launch separately
+billed APIs without explicit authorization.
+
+References: [OpenCode skills](https://opencode.ai/docs/skills/),
+[agents](https://opencode.ai/docs/agents/), [tools](https://opencode.ai/docs/tools/).
+
 ## Native subagents
 
 | Harness | Dispatch | Notes |

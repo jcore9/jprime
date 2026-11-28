@@ -49,10 +49,12 @@ class Env:
         self.gemini_dir = self.home / ".gemini"
         self.codex_override = self.codex_dir / "AGENTS.override.md"
         codex_rules = self.codex_override if _nonempty_file(self.codex_override) else self.codex_dir / "AGENTS.md"
+        self.opencode_dir = Path(os.environ.get("OPENCODE_CONFIG_DIR") or self.config / "opencode")
         self.providers = {
             "claude": {"skills": self.claude_dir / "skills", "rules": self.claude_dir / "CLAUDE.md"},
             "codex": {"skills": self.home / ".agents" / "skills", "rules": codex_rules},
             "antigravity": {"skills": self.gemini_dir / "config" / "skills", "rules": self.gemini_dir / "GEMINI.md"},
+            "opencode": {"skills": self.opencode_dir / "skills", "rules": self.opencode_dir / "AGENTS.md"},
         }
         self.claude_settings = self.claude_dir / "settings.json"
         self.codex_config = self.codex_dir / "config.toml"
@@ -87,7 +89,11 @@ def skill_dirs(skills_root: Path = SKILLS) -> list[Path]:
 
 
 def pick(args_providers: str | None, env: Env) -> list[str]:
-    names = args_providers.split(",") if args_providers else list(env.providers)
+    requested = args_providers.split(",") if args_providers else ["all"]
+    aliases = {"all": list(env.providers), "t3": ["claude", "codex", "antigravity"],
+               "t3-code": ["claude", "codex", "antigravity"], "claude-code": ["claude"]}
+    names = list(dict.fromkeys(name for item in requested
+                              for name in aliases.get(item.strip(), [item.strip()])))
     bad = [n for n in names if n not in env.providers]
     if bad:
         sys.exit(f"unknown provider(s): {', '.join(bad)}; choose from {', '.join(env.providers)}")
@@ -793,7 +799,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("install", "update"):
         p = sub.add_parser(name)
-        p.add_argument("--providers", help="comma-separated: claude,codex,antigravity (default: all)")
+        p.add_argument("tool", nargs="?", help="tool to install: claude, codex, antigravity, opencode, t3, all")
+        p.add_argument("--providers", "--tool", dest="providers",
+                       help="comma-separated tools; default: all (legacy --providers supported)")
         p.add_argument("--dry-run", action="store_true")
         if name == "install":
             p.add_argument("--no-bootstrap", action="store_true", help="link skills only; leave rules files alone")
@@ -809,6 +817,10 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("action", choices=["status", "disable", "enable"])
     ps.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd in ("install", "update"):
+        if args.tool and args.providers:
+            ap.error("specify a positional tool or --tool/--providers, not both")
+        args.providers = args.tool or args.providers
     env = Env()
     return {"install": cmd_install, "update": cmd_update, "doctor": cmd_doctor, "validate": cmd_validate,
             "uninstall": cmd_uninstall, "restore": cmd_restore, "pstack": cmd_pstack}[args.cmd](args, env)

@@ -70,12 +70,17 @@ All skills follow the Agent Skills specification (`skills/<name>/SKILL.md` with 
 
 ## Orchestration architecture
 
-jprime uses T3 Code's native MCP tools (`orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, `t3_pending_request`) rather than building a custom orchestration engine:
+In T3 Code, jprime uses its native MCP tools (`orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, `t3_pending_request`) rather than building a custom orchestration engine:
 
 1. **Discovery first.** The lead calls `orchestrator_capabilities` once per thread before delegating, reading actual available providers, models, and option schemas.
 2. **Role preferences without hardcoded skills.** Core skills reference abstract roles (`reviewer`, `security-reviewer`, `researcher`, `council`). Actual provider and model lists live in `~/.config/jprime/models.md` (seeded from `config/models.example.md`).
 3. **Mechanism routing.** Same-provider, default-setting subagents use native tools (Claude `Agent` with `run_in_background: false`, Codex `spawn_agent`). Cross-provider delegation, explicit effort/mode settings, background execution, or isolated checkouts (`isolation: "worktree"`) use `delegate_task`. Note that Antigravity's native `invoke_subagent` runs sandboxed without home-directory visibility in T3's managed runtime, so `jprime-orchestration` prefers `delegate_task` when subagents need files outside the workspace.
 4. **Independent verification.** Every delegated task carries a concise contract (`references/task-contract.md`). The lead verifies outputs against real diffs and test runs. If cross-provider delegation is unavailable, fallback order is next configured provider, then same-provider native subagent, then self-execution, with any degraded gate reported explicitly.
+
+Standalone OpenCode uses the same lifecycle and task contract with native
+subagents. Select a configured agent, verify its provider and model before
+claiming cross-provider review, and do not assume child checkout isolation.
+No custom lifecycle plugin or T3 model translation is required.
 
 ## Context efficiency comparison
 
@@ -94,6 +99,6 @@ Compared to `t3-pstack`, jprime reduces always-on context by 60%. Compared to in
 
 `tools/jprime` treats this repository as the single source of truth:
 
-- **Symlinks over copies or plugin caches.** Linking `skills/<name>` into `~/.claude/skills`, `~/.agents/skills`, and `~/.gemini/config/skills` avoids duplicate copies, cache invalidation bugs, and Codex hook-trust re-hashing on every edit.
-- **Managed bootstrap blocks instead of session hooks.** Writing a delimited `<!-- jprime:begin -->` block into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and `~/.gemini/GEMINI.md` works identically across all three providers (including standalone `agy` and T3's managed Antigravity profile) without requiring provider-specific hook scripts or hook-trust approvals, and preserves existing personal rules outside the markers.
+- **Symlinks over copies or plugin caches.** Linking `skills/<name>` into `~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`, and `~/.config/opencode/skills` avoids duplicate copies, cache invalidation bugs, and Codex hook-trust re-hashing on every edit.
+- **Managed bootstrap blocks instead of session hooks.** Writing a delimited `<!-- jprime:begin -->` block into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, and `~/.config/opencode/AGENTS.md` uses the same managed-block approach across all four harnesses (including standalone `agy` and T3's managed Antigravity profile) without requiring provider-specific hook scripts or hook-trust approvals, and preserves existing personal rules outside the markers.
 - **Reversible backups and migration.** Every file modified by `install`, `uninstall`, or `pstack disable` is backed up first under `~/.local/state/jprime/backups/<timestamp>/`. `tools/jprime pstack disable` flips `t3-pstack@t3-pstack` to `false` in `~/.claude/settings.json` and `~/.codex/config.toml` and sets `session hook: off` in `~/.config/t3-pstack/models.md` without deleting caches, marketplaces, or `[hooks.state]` trust entries. `tools/jprime restore` returns every modified file to its original state.

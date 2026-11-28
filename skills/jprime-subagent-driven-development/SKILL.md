@@ -108,7 +108,9 @@ partner's explicit consent.
 **Dispatching:** how you start a subagent, which provider and model it
 runs on, and how you wait for it follow `jprime-orchestration`: a native
 subagent for same-provider work, T3 `delegate_task` for another provider,
-a separate checkout, or settings beyond yours. Every dispatch carries that
+a separate checkout, or settings beyond yours. In OpenCode, use configured
+native agents and confirm model, provider and isolation separately.
+Every dispatch carries that
 skill's task contract. Commits by implementers follow the same rule as
 yours: only when the user has authorized commits for this work.
 

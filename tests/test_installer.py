@@ -38,7 +38,7 @@ class InstallerTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="jprime-test-"))
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in {"XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"}}
+                    if k not in {"XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG_DIR"}}
         self.env["HOME"] = str(self.home)
         (self.home / ".claude").mkdir()
         (self.home / ".claude/settings.json").write_text(json.dumps(SETTINGS, indent=2) + "\n")
@@ -71,7 +71,8 @@ class InstallerTest(unittest.TestCase):
         return out
 
     def skill_dirs(self):
-        return [self.home / ".claude/skills", self.home / ".agents/skills", self.home / ".gemini/config/skills"]
+        return [self.home / ".claude/skills", self.home / ".agents/skills", self.home / ".gemini/config/skills",
+                self.home / ".config/opencode/skills"]
 
     def test_install_links_every_skill_for_every_provider(self):
         self.run_tool("install")
@@ -88,8 +89,61 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(agents.startswith("# My Codex rules\n\nBe terse.\n"))
         self.assertIn("<!-- jprime:begin", agents)
         self.assertIn("using-jprime", agents)
-        for f in (".claude/CLAUDE.md", ".gemini/GEMINI.md"):
+        for f in (".claude/CLAUDE.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md"):
             self.assertIn("<!-- jprime:end -->", (self.home / f).read_text())
+
+    def test_opencode_only_install_update_uninstall(self):
+        config = self.home / "custom-config"
+        self.env["XDG_CONFIG_HOME"] = str(config)
+        root = config / "opencode"
+        root.mkdir(parents=True)
+        rules = root / "AGENTS.md"
+        original = "# Personal instructions\n"
+        rules.write_text(original)
+        settings = root / "opencode.jsonc"
+        settings.write_text('{ // keep settings\n}\n')
+        before = self.snapshot()
+        self.run_tool("install", "opencode", "--dry-run")
+        self.assertEqual(before, self.snapshot())
+        self.run_tool("install", "opencode")
+        self.assertTrue(rules.read_text().startswith(original))
+        self.assertIn("using-jprime", rules.read_text())
+        for name in SKILLS:
+            self.assertEqual((root / "skills" / name).resolve(), REPO / "skills" / name)
+        self.assertFalse((self.home / ".claude/skills").exists())
+        self.assertFalse((self.home / ".agents/skills").exists())
+        self.assertFalse((self.home / ".gemini/config/skills").exists())
+        first = self.snapshot()
+        self.run_tool("update", "--tool", "opencode", "--no-pull")
+        self.assertEqual(first, self.snapshot())
+        self.run_tool("uninstall")
+        self.assertEqual(rules.read_text(), original)
+        self.assertEqual(settings.read_text(), '{ // keep settings\n}\n')
+        self.assertFalse((root / "skills/using-jprime").exists())
+
+    def test_opencode_config_override_and_restore(self):
+        root = self.home / "custom-opencode"
+        self.env["OPENCODE_CONFIG_DIR"] = str(root)
+        root.mkdir()
+        rules = root / "AGENTS.md"
+        rules.write_text("# My rules\n")
+        self.run_tool("install", "--providers", "opencode")
+        self.assertTrue((root / "skills/using-jprime").is_symlink())
+        self.run_tool("restore")
+        self.assertEqual(rules.read_text(), "# My rules\n")
+        self.assertFalse((root / "skills/using-jprime").exists())
+
+    def test_t3_tool_targets_existing_providers_only(self):
+        self.run_tool("install", "t3")
+        for d in self.skill_dirs()[:-1]:
+            self.assertTrue((d / "using-jprime").is_symlink())
+        self.assertFalse(self.skill_dirs()[-1].exists())
+
+    def test_conflicting_tool_selection_is_rejected(self):
+        before = self.snapshot()
+        r = self.run_tool("install", "opencode", "--providers", "codex", ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(before, self.snapshot())
 
     def test_install_is_idempotent(self):
         self.run_tool("install")

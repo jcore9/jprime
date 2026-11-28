@@ -34,7 +34,8 @@ reviewer is the default.
   changes). Do not stash, discard, or include unrelated changes.
 - Resolve the reviewer through `jprime-orchestration` (role `reviewer`,
   `security-reviewer`, `second-opinion`, or `council`). Record the provider,
-  model, and effort you requested and the `executedModel` you got.
+  model, and effort you requested and the actual executed model when reported. For OpenCode, disclose when
+  only the configured model is known.
 - If no reviewer from another provider is reachable, use a fresh native
   subagent on your provider, and report that the review was not
   cross-provider. If none at all, self-review against the same brief and
@@ -47,7 +48,9 @@ Run each round through the mechanism resolved by `jprime-orchestration`:
 
 - **Cross-provider (default in T3 Code):** start each round as a new
   `delegate_task` (`role: "review"`, `mode: "async"`, new `clientRequestId`).
-- **Same-provider fallback (outside T3 or only one provider available):**
+- **OpenCode:** use a fresh configured native subagent for each round.
+  Claim cross-provider review only if the distinct provider is confirmed.
+- **Same-provider fallback (only one provider available):**
   dispatch a fresh native subagent for each round and report that the review
   was not cross-provider.
 - **No subagent mechanism:** perform a structured self-review against the

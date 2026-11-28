@@ -5,6 +5,7 @@
 # Entries are in preference order. The lead uses the first entry T3 lists
 # as available (orchestrator_capabilities); a quota or auth failure moves
 # to the next one. `inherit` means the lead's own model.
+# Standalone OpenCode uses configured native agents instead of this sheet.
 # Provider ids and option names are T3's (claudeAgent, codex, antigravity;
 # effort, reasoningEffort, thought_level). Check them with
 # orchestrator_capabilities after T3 updates.

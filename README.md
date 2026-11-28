@@ -1,6 +1,6 @@
 # jprime
 
-jprime is a portable Agent Skills framework for Claude Code, Codex, Google Antigravity, and T3 Code. It combines the Superpowers development lifecycle, selected pstack writing and engineering skills, and tstack cross-provider review patterns into one skill library with adaptive Quick, Standard, and Full execution modes.
+jprime is a portable Agent Skills framework for Claude Code, Codex, Google Antigravity, OpenCode, and T3 Code. It combines the Superpowers development lifecycle, selected pstack writing and engineering skills, and tstack cross-provider review patterns into one skill library with adaptive Quick, Standard, and Full execution modes.
 
 See [docs/architecture.md](docs/architecture.md) for the design rationale, upstream skill matrix, and context footprint comparison. See [NOTICE.md](NOTICE.md) for upstream revisions and licenses.
 
@@ -10,8 +10,8 @@ Validate the repository, preview the changes, and install jprime:
 
 ```bash
 tools/jprime validate
-tools/jprime install --dry-run
-tools/jprime install
+tools/jprime install opencode --dry-run
+tools/jprime install opencode
 tools/jprime doctor
 ```
 
@@ -25,6 +25,13 @@ tools/jprime pstack disable --dry-run
 tools/jprime pstack disable
 ```
 
+Choose your tool: `claude`, `codex`, `antigravity`, `opencode`, `t3`, or `all`.
+`--tool opencode` and the existing `--providers opencode` also work.
+`t3` installs the Claude, Codex and Antigravity integrations. Use a
+comma-separated list with `--providers` for multiple tools. Omitting the
+selection retains the previous all-tools default. `update` accepts the
+same selection; `uninstall` removes all managed JPrime integrations.
+
 ## How activation works
 
 `tools/jprime install` writes a 1,004-byte managed block from `rules/bootstrap.md` into each provider's global rules file and symlinks all 22 skills from `skills/` into each provider's global skills directory.
@@ -34,10 +41,29 @@ tools/jprime pstack disable
 | Claude Code (standalone and T3) | `~/.claude/skills/<name>` | `~/.claude/CLAUDE.md` |
 | Codex (standalone and T3) | `~/.agents/skills/<name>` | `~/.codex/AGENTS.md` |
 | Antigravity (standalone and T3 managed) | `~/.gemini/config/skills/<name>` | `~/.gemini/GEMINI.md` |
+| OpenCode | `~/.config/opencode/skills/<name>` | `~/.config/opencode/AGENTS.md` |
 
 T3 Code links `~/.gemini/config/skills` and `~/.gemini/GEMINI.md` into its managed Antigravity profile at session start when those paths exist. One install covers both standalone `agy` and T3 Code.
 
 The bootstrap stays small and does not load any skill for trivial edits. For Standard or Full tasks, the agent loads `using-jprime`, selects the mode, and loads each downstream skill only when its step arrives.
+
+### OpenCode
+
+The installer uses the native OpenCode configuration directory, respecting
+`OPENCODE_CONFIG_DIR` and `XDG_CONFIG_HOME`. It leaves existing JSON/JSONC
+settings untouched. If you rely on Claude's global instructions as an
+OpenCode fallback, review and migrate those rules before creating a global
+OpenCode `AGENTS.md`. The installer never copies personal instructions.
+Restart OpenCode after installation, then ask it to load `using-jprime` and
+classify a small change without editing files. Confirm that it chooses Quick.
+
+OpenCode also discovers compatible Claude and Agents skill directories;
+installing one target does not prevent another harness from discovering
+shared skills. For delegation, use configured native subagents, with
+confirmed models and providers for independent review. The existing model
+sheet uses T3-specific identifiers and must not be interpreted as OpenCode
+configuration. See the [harness tool map](skills/jprime-orchestration/references/harness-tools.md)
+and [OpenCode skills](https://opencode.ai/docs/skills/).
 
 ## Execution modes
 
@@ -66,7 +92,7 @@ Run a 3-model council on this storage migration design.
 Implement csv.py, xml.py, and yaml.py in parallel using delegated agents.
 ```
 
-The lead reads `~/.config/jprime/models.md`, checks live provider availability with `orchestrator_capabilities`, uses native subagents for same-provider work, and uses `delegate_task` for cross-provider work, explicit effort settings, or isolated worktrees.
+In T3, the lead reads `~/.config/jprime/models.md`, checks live provider availability with `orchestrator_capabilities`, uses native subagents for same-provider work, and uses `delegate_task` for cross-provider work, explicit effort settings, or isolated worktrees.
 
 ### Invoking individual skills
 
@@ -80,7 +106,7 @@ Name the skill in your request (or use your harness's skill trigger):
 
 `tools/jprime install` copies `config/models.example.md` to `~/.config/jprime/models.md` if that file does not exist. Later installs and updates never overwrite your personal file.
 
-Each line maps a role to an ordered list of `provider/model key=value` entries using T3 Code's provider ids (`claudeAgent`, `codex`, `antigravity`). The first available entry wins. `inherit` uses the thread's current model.
+For T3, each line maps a role to an ordered list of `provider/model key=value` entries using T3 Code's provider ids (`claudeAgent`, `codex`, `antigravity`). The first available entry wins. `inherit` uses the thread's current model.
 
 ```text
 lead: inherit
@@ -92,8 +118,8 @@ reviewer: codex/gpt-6.2-sol reasoningEffort=high, antigravity/gemini-4-neon thou
 | Command | Effect |
 |---|---|
 | `tools/jprime validate` | Check skill frontmatter, internal links, skill references, executable scripts, bootstrap size, and `config/models.example.md` |
-| `tools/jprime install [--providers list] [--dry-run] [--no-bootstrap]` | Symlink skills, write managed bootstrap blocks, and create `~/.config/jprime/models.md` if absent |
-| `tools/jprime update [--no-pull]` | Fast-forward pull if a git remote exists, then refresh links and bootstrap blocks |
+| `tools/jprime install [tool] [--providers list] [--dry-run] [--no-bootstrap]` | Symlink skills, write managed bootstrap blocks, and create `~/.config/jprime/models.md` if absent |
+| `tools/jprime update [tool] [--providers list] [--no-pull]` | Fast-forward pull if a git remote exists, then refresh links and bootstrap blocks |
 | `tools/jprime doctor` | Verify symlinks, bootstrap blocks, T3 Antigravity profile linking, model sheet syntax, and conflicting pstack or Superpowers installs |
 | `tools/jprime uninstall` | Remove jprime skill symlinks and bootstrap blocks while preserving personal rules, `~/.config/jprime/models.md`, and backups |
 | `tools/jprime restore [--list] [--backup id]` | Remove jprime symlinks and restore every modified file to its pre-jprime backup |
